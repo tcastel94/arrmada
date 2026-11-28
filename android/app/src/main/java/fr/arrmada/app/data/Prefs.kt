@@ -111,6 +111,14 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_AMP_VOLUME_KEYS, true)
         set(value) = prefs.edit().putBoolean(KEY_AMP_VOLUME_KEYS, value).apply()
 
+    /**
+     * Mode « écran d'appoint » (tablette sous la TV, ADR-023) : l'appli
+     * s'ouvre directement sur la page /ecran en plein écran (screen/ScreenActivity).
+     */
+    var screenMode: Boolean
+        get() = prefs.getBoolean(KEY_SCREEN_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_SCREEN_MODE, value).apply()
+
     /** « Toujours lire en 1080p sur cette TV ? » déjà posée (une seule fois). */
     var qualityAsked: Boolean
         get() = prefs.getBoolean(KEY_QUALITY_ASKED, false)
@@ -132,6 +140,7 @@ class Prefs(context: Context) {
         const val KEY_DEFAULT_QUALITY = "default_quality"
         const val KEY_QUALITY_ASKED = "quality_asked"
         const val KEY_AMP_VOLUME_KEYS = "amp_volume_keys"
+        const val KEY_SCREEN_MODE = "screen_mode"
         const val KEY_PROFILE_ID = "profile_id"
         const val KEY_PROFILE_NAME = "profile_name"
         const val KEY_PROFILE_COLOR = "profile_color"

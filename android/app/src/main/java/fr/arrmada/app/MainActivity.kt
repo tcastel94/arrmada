@@ -3,6 +3,7 @@ package fr.arrmada.app
 import android.content.Intent
 import fr.arrmada.app.data.HomeRowsLogic
 import fr.arrmada.app.home.HomeRowsWorker
+import fr.arrmada.app.screen.ScreenActivity
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,6 +33,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as ArrMadaApplication
+        // Mode écran d'appoint (tablette sous la TV) : droit à la page /ecran,
+        // sauf si l'on vient du menu de sortie de cet écran (« Réglages ArrMada »)
+        if (app.prefs.screenMode && !intent.getBooleanExtra(EXTRA_NO_SCREEN, false)) {
+            startActivity(Intent(this, ScreenActivity::class.java))
+            finish()
+            return
+        }
         if (savedInstanceState == null) receive(intent)
         // Ouvert depuis une carte de l'accueil : on va droit au titre, sans l'intro
         if (links.value != null) app.introSeen = true
@@ -85,6 +93,11 @@ class MainActivity : ComponentActivity() {
     override fun onSearchRequested(): Boolean {
         searchRequests.value++
         return true
+    }
+
+    companion object {
+        /** Ouvrir l'appli normale même en mode écran (menu de sortie de ScreenActivity). */
+        const val EXTRA_NO_SCREEN = "fr.arrmada.app.NO_SCREEN"
     }
 }
 

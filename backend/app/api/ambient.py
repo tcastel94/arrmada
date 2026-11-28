@@ -33,7 +33,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.models.device import AMP_ROOMS, ROOMS, Device
-from app.services import ambient_tonight, library_hints, watch_summary, watch_sync
+from app.services import (
+    ambient_tonight,
+    homeassistant,
+    library_hints,
+    screen_layout,
+    watch_summary,
+    watch_sync,
+)
 from app.services.now_playing import now_playing
 from app.services.tv_remote import InvalidCommand, clean_command, remote_queue
 from app.utils.cache import cache
@@ -283,7 +290,34 @@ async def ambient(
         "amp": await _amp(db, avr) if room in AMP_ROOMS else None,
         "downloads": await _downloads(db),
         "upcoming": await _upcoming(db),
+        # Widgets par créneau (ADR-023) + météo et entités de Home Assistant
+        **(await _layout_and_home(db, user)),
     }
+
+
+async def _layout_and_home(db: AsyncSession, user: dict) -> dict[str, Any]:
+    """Mise en page de CET écran et données Home Assistant de ses widgets.
+
+    La web app (aperçu administrateur) n'a pas d'écran : affichage par défaut.
+    Les valeurs HA sont gardées 20 s, pour toutes les
+    tablettes : dix écrans ne font pas dix fois les appels à HA.
+    """
+    device = await db.get(Device, user["device_id"]) if user.get("role") == "device" else None
+    layout = screen_layout.load(device.screen_layout if device else None)
+    used = layout.used_widgets()
+    want_weather = "weather" in used and bool(layout.weather_entity)
+    want_home = "home" in used and bool(layout.home_entities)
+    data: dict[str, Any] = {"weather": None, "home": None, "home_error": None}
+    if want_weather or want_home:
+        key = f"ambient:ha:{layout.weather_entity}:{','.join(layout.home_entities)}:{want_weather}:{want_home}"
+
+        async def _fetch() -> dict[str, Any]:
+            return await homeassistant.screen_data(
+                db, layout.weather_entity, layout.home_entities, want_weather, want_home
+            )
+
+        data = await cache.get_or_set(key, _fetch, ttl_seconds=20)
+    return {"layout": screen_layout.public_view(layout), **data}
 
 
 # Volume de l'ampli depuis la tablette : seules ces deux actions, bornées

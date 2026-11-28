@@ -52,6 +52,27 @@ Appareils*). Le nom envoyé à l'appairage dit « (téléphone) » ou
 | Son | Celui de l'appareil (pas de préréglage d'ampli ni de programme Yamaha depuis un téléphone) | Idem |
 | **Sur la TV** | Bouton 📺 de la fiche film, ou appui long sur un épisode › *Lire sur une TV* : la TV choisie lance le titre dans les 5 s (TV sous l'appli comme sous Kodi) | Idem |
 
+### Mode écran d'appoint (tablette sous la TV)
+
+*Réglages › Passer en mode écran d'appoint* : la tablette affiche la page
+`/ecran` du serveur en plein écran (widgets par créneau horaire, séance,
+télécommande tactile : [ADR-023](../docs/adr/023-widgets-ecran.md)). Ce mode
+**remplace Fully Kiosk**, sans licence :
+
+| Fully Kiosk (PLUS) | Mode écran d'ArrMada |
+|---|---|
+| Écran toujours allumé | Oui (`FLAG_KEEP_SCREEN_ON`) |
+| Luminosité réglée par la page (sombre pendant un film) | Oui : l'appli expose le même `window.fully.setScreenBrightness` à la page |
+| Démarrage avec la tablette, relance après plantage | Oui, une fois ArrMada choisi comme **appli d'accueil** (au premier appui sur Accueil : ArrMada, puis « Toujours ») |
+| Serveur injoignable | Nouvel essai toutes les 15 s |
+| Verrouillage strict (mode kiosque) | Non : il faudrait une tablette réinitialisée (« propriétaire de l'appareil ») |
+
+La page s'appaire elle-même, comme sous Fully (code à valider dans
+*Réglages › Kodi › Appareils*). **Sortie** : 5 touchers rapides dans le coin en
+haut à gauche → Recharger, Réglages ArrMada, Quitter le mode écran (l'ancien
+accueil d'Android revient). Code : `screen/ScreenActivity.kt`,
+règles testées dans `data/ScreenModeLogic.kt`.
+
 ### Depuis l'extérieur : par ton VPN
 
 Les jetons d'appareil ne marchent que depuis le réseau local (ADR-002). Pour

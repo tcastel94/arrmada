@@ -101,6 +101,8 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # Apple TV parmi les cibles d'envoi (lecture par VLC, appairage pyatv)
     ("cast_devices", "kind", "VARCHAR(20) NOT NULL DEFAULT 'chromecast'"),
     ("cast_devices", "credentials", "TEXT"),
+    # Écran d'appoint : widgets par créneau horaire (ADR-023)
+    ("devices", "screen_layout", "TEXT"),
 )
 
 
