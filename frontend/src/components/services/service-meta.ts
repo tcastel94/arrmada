@@ -11,6 +11,7 @@ import {
     BookOpen,
     Download,
     Film,
+    House,
     Music,
     PlayCircle,
     Search,
@@ -32,6 +33,7 @@ const ICONS: Record<string, LucideIcon> = {
     subtitles: Subtitles,
     "play-circle": PlayCircle,
     download: Download,
+    home: House,
 };
 
 /** Port d'écoute par défaut de chaque application (pré-remplissage de l'URL). */
@@ -45,6 +47,7 @@ export const DEFAULT_PORTS: Record<ServiceType, number> = {
     jellyfin: 8096,
     sabnzbd: 8080,
     deluge: 8112,
+    homeassistant: 8123,
 };
 
 /** Où trouver la clé API dans chaque application (aide sous le champ). */
@@ -59,6 +62,9 @@ export const API_KEY_HINTS: Record<ServiceType, string> = {
     sabnzbd: "SABnzbd → Config → General → Security → API Key",
     // Deluge n'a pas de clé API : c'est le mot de passe de son interface web
     deluge: "Mot de passe de l'interface web de Deluge (« deluge » par défaut) : vitesse et seeders des torrents",
+    // Jeton longue durée : de préférence celui d'un utilisateur HA dédié, NON administrateur
+    homeassistant:
+        "HA → ton profil → Sécurité → Jetons d'accès longue durée → Créer (idéalement avec un utilisateur HA dédié, non administrateur). Lecture seule : météo et capteurs des écrans d'appoint",
 };
 
 /** Rôle de chaque application, affiché sous le nom (« Radarr » → « Films »). */
@@ -72,6 +78,7 @@ export const SERVICE_ROLES: Record<ServiceType, string> = {
     jellyfin: "Serveur multimédia",
     sabnzbd: "Téléchargements Usenet",
     deluge: "Téléchargements torrent",
+    homeassistant: "Maison (écrans d'appoint)",
 };
 
 export interface ServiceVisual {

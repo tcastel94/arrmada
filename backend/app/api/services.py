@@ -74,7 +74,7 @@ class ServiceDraftTest(BaseModel):
     """Connection parameters to validate before creating/updating a service."""
 
     type: str = Field(
-        pattern=r"^(sonarr|radarr|lidarr|readarr|prowlarr|bazarr|jellyfin|sabnzbd|deluge)$"
+        pattern=r"^(sonarr|radarr|lidarr|readarr|prowlarr|bazarr|jellyfin|sabnzbd|deluge|homeassistant)$"
     )
     url: str = Field(min_length=1, max_length=500)
     api_key: str | None = Field(None, max_length=200)

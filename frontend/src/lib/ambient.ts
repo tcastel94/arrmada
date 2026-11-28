@@ -240,6 +240,95 @@ export interface Ambient {
     upcoming: AmbientUpcoming[];
     /** « Ce soir » : seulement quand rien ne passe (null pendant une lecture). */
     tonight?: AmbientTonight | null;
+    /* ── Widgets par créneau (ADR-023) ; absents avec un serveur ancien ── */
+    layout?: ScreenLayoutView;
+    weather?: AmbientWeather | null;
+    home?: AmbientHomeItem[] | null;
+    /** « Home Assistant ne répond pas »… (affiché dans le widget Maison). */
+    home_error?: string | null;
+}
+
+/* ── Widgets par créneau horaire (ADR-023) ──────────────────── */
+
+export type WidgetKey = "clock" | "tonight" | "upcoming" | "downloads" | "amp" | "weather" | "home";
+
+/** Catalogue, dans l'ordre par défaut ; libellés de la web app. */
+export const WIDGETS: { key: WidgetKey; label: string; hint: string }[] = [
+    { key: "clock", label: "Horloge", hint: "Grande heure et date" },
+    { key: "tonight", label: "Ce soir", hint: "Reprendre, Ma liste, nouveaux films" },
+    { key: "upcoming", label: "À venir", hint: "Sorties de ce soir et demain" },
+    { key: "downloads", label: "Téléchargements", hint: "En cours" },
+    { key: "amp", label: "Ampli", hint: "Volume et entrée" },
+    { key: "weather", label: "Météo", hint: "Home Assistant : maintenant et 3 jours" },
+    { key: "home", label: "Maison", hint: "Capteurs Home Assistant choisis" },
+];
+
+export const DEFAULT_WIDGETS: WidgetKey[] = ["clock", "tonight", "upcoming", "downloads", "amp"];
+
+export interface ScreenSlot {
+    /** « 07:00 », heure locale de la tablette */
+    start: string;
+    end: string;
+    widgets: WidgetKey[];
+}
+
+/** Ce que la tablette reçoit (sans les entités Home Assistant). */
+export interface ScreenLayoutView {
+    default: WidgetKey[];
+    slots: ScreenSlot[];
+}
+
+/** Réglage complet (web app, administrateur). */
+export interface ScreenLayout extends ScreenLayoutView {
+    weather_entity: string | null;
+    home_entities: string[];
+}
+
+/**
+ * Widgets à afficher maintenant. Même règle que le serveur
+ * (backend/app/services/screen_layout.py, active_widgets) : premier créneau
+ * qui contient l'heure, fin exclue ; un créneau 23:00 → 07:00 passe minuit.
+ * C'est la tablette qui décide : elle connaît l'heure locale à la seconde.
+ */
+export function activeWidgets(layout: ScreenLayoutView | undefined, now: Date): WidgetKey[] {
+    if (!layout) return DEFAULT_WIDGETS;
+    const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    for (const slot of layout.slots) {
+        const inside = slot.start < slot.end ? slot.start <= hhmm && hhmm < slot.end : hhmm >= slot.start || hhmm < slot.end;
+        if (inside) return slot.widgets;
+    }
+    return layout.default;
+}
+
+export interface AmbientWeatherDay {
+    date: string;
+    icon: string;
+    label: string;
+    high: number | null;
+    low: number | null;
+    /** Probabilité de pluie (%) */
+    rain: number | null;
+}
+
+export interface AmbientWeather {
+    name: string;
+    condition: string;
+    /** sun, moon, partly, cloud, rain, snow, storm, fog, wind, hail, alert */
+    icon: string;
+    temperature: number | null;
+    unit: string;
+    humidity: number | null;
+    wind: number | null;
+    wind_unit: string;
+    days: AmbientWeatherDay[];
+}
+
+export interface AmbientHomeItem {
+    name: string;
+    value: string;
+    unit: string;
+    /** on (actif), off (au repos), alert (à regarder), value (une mesure) */
+    tone: "on" | "off" | "alert" | "value";
 }
 
 /** Demande de lecture d'une vignette (renvoyée telle quelle à POST /api/ambient/play). */

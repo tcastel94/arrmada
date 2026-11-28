@@ -34,9 +34,10 @@ from app.main import limiter
 from app.models.device import AMP_ROOMS, ROOMS, Device
 from app.models.service import Service
 from app.services import devices as devices_service
-from app.services import fully_kiosk
+from app.services import fully_kiosk, homeassistant, screen_layout
 from app.services.devices import pairings
 from app.services.encryption import encrypt_api_key
+from app.services.screen_layout import ScreenLayout
 
 public_router = APIRouter(prefix="/api/devices", tags=["devices"])
 router = APIRouter(prefix="/api/devices", tags=["devices"])
@@ -73,6 +74,10 @@ class DeviceUpdate(BaseModel):
     kiosk_port: int | None = Field(default=None, ge=1, le=65535)
     # Écrit seulement : jamais renvoyé. "" efface le mot de passe enregistré.
     kiosk_password: str | None = Field(default=None, max_length=200)
+    # Écran d'appoint : widgets et créneaux (ADR-023). Validé en entier à
+    # l'enregistrement (heures, widgets connus, entités HA bien formées).
+    screen_layout: ScreenLayout | None = None
+    reset_screen_layout: bool = False  # « revenir à l'affichage par défaut »
 
 
 # ── Outils ────────────────────────────────────────────────────
@@ -140,6 +145,11 @@ async def _serialize(db: AsyncSession, device: Device) -> dict:
         "kiosk_host": device.kiosk_host or "",
         "kiosk_port": device.kiosk_port or fully_kiosk.DEFAULT_PORT,
         "kiosk_password_set": bool(device.kiosk_password),  # le mot de passe ne sort jamais
+        # Web app (administrateur) seulement : la tablette reçoit sa mise en
+        # page par /api/ambient, sans les identifiants d'entités HA
+        "screen_layout": screen_layout.load(device.screen_layout).model_dump()
+        if device.kind == "screen"
+        else None,
         "kiosk_locked": fully_kiosk.kiosk.is_locked(device.room)
         if device.kind == "screen" and device.kiosk_control
         else False,
@@ -269,8 +279,47 @@ async def update_device(
         await _check_avr(db, body.avr_service_id)
         device.avr_service_id = body.avr_service_id
     _apply_kiosk(device, body)
+    _apply_layout(device, body)
     await db.flush()
     return await _serialize(db, device)
+
+
+def _apply_layout(device: Device, body: DeviceUpdate) -> None:
+    """Widgets et créneaux d'un écran d'appoint (sans effet sur une TV)."""
+    if body.screen_layout is None and not body.reset_screen_layout:
+        return
+    if device.kind != "screen":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "L'affichage ne se règle que pour un écran d'appoint",
+        )
+    device.screen_layout = (
+        None if body.reset_screen_layout else screen_layout.dump(body.screen_layout)
+    )
+
+
+@router.get("/ha/entities", dependencies=[Depends(require_admin)])
+async def ha_entities(db: AsyncSession = Depends(get_db)) -> dict:
+    """Entités Home Assistant à proposer dans le réglage d'un écran.
+
+    Administrateur seulement : la liste complète ne va jamais aux tablettes.
+    """
+    client = await homeassistant.find_client(db)
+    if client is None:
+        return {"configured": False, "entities": [], "error": None}
+    try:
+        states = await client.states()
+    except Exception as exc:
+        return {
+            "configured": True,
+            "entities": [],
+            "error": f"Home Assistant ne répond pas ({type(exc).__name__})",
+        }
+    finally:
+        await client.close()
+    choices = [c for c in (homeassistant.entity_choice(s) for s in states) if c]
+    choices.sort(key=lambda c: (c["domain"], c["name"].lower()))
+    return {"configured": True, "entities": choices, "error": None}
 
 
 def _apply_kiosk(device: Device, body: DeviceUpdate) -> None:

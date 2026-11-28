@@ -11,6 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-client";
 import type { YamahaRoom } from "@/hooks/use-yamaha";
+import type { ScreenLayout } from "@/lib/ambient";
 
 /**
  * Pièce d'un appareil. Salon et salle de cinéma ont un ampli Yamaha (et un
@@ -49,6 +50,8 @@ export interface PairedDevice {
     kiosk_password_set: boolean;
     /** Tablette verrouillée en ce moment (un média passe dans sa pièce). */
     kiosk_locked: boolean;
+    /** Écran d'appoint : widgets par créneau (ADR-023) ; null pour une TV, absent : serveur ancien. */
+    screen_layout?: ScreenLayout | null;
     last_ip: string | null;
     created_at: string | null;
     last_seen_at: string | null;
@@ -141,4 +144,35 @@ export function useRevokeDevice() {
 /** « k7p-4qx » → « K7P4QX » (même règle que le backend). */
 export function normalizePairCode(value: string): string {
     return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** Widgets et créneaux d'un écran d'appoint (ADR-023). `null` : retour à l'affichage par défaut. */
+export function useUpdateScreenLayout() {
+    const qc = useQueryClient();
+    return useMutation<PairedDevice, Error, { id: number; layout: ScreenLayout | null }>({
+        mutationFn: ({ id, layout }) =>
+            apiFetch(`/api/devices/${id}`, {
+                method: "PATCH",
+                body: JSON.stringify(layout ? { screen_layout: layout } : { reset_screen_layout: true }),
+            }),
+        onSuccess: () => qc.invalidateQueries({ queryKey: DEVICES_KEY }),
+    });
+}
+
+export interface HaEntityChoice {
+    entity_id: string;
+    name: string;
+    domain: string;
+    state: string;
+    unit: string;
+}
+
+/** Entités Home Assistant à proposer (administrateur ; jamais envoyé aux tablettes). */
+export function useHaEntities(enabled: boolean) {
+    return useQuery<{ configured: boolean; entities: HaEntityChoice[]; error: string | null }>({
+        queryKey: ["devices", "ha-entities"],
+        queryFn: () => apiFetch("/api/devices/ha/entities"),
+        enabled,
+        staleTime: 60_000,
+    });
 }

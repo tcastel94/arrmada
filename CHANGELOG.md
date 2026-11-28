@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran du salon : widgets par créneau horaire, météo et maison
+
+#### Added
+- **Affichage au repos réglable par écran** ([ADR-023](docs/adr/023-widgets-ecran.md)) : Réglages › Kodi › Appareils › l'écran › « Affichage au repos ». Widgets au choix et dans l'ordre (Horloge, Ce soir, À venir, Téléchargements, Ampli, Météo, Maison), et jusqu'à 12 créneaux horaires (un créneau 23:00 → 07:00 passe minuit). La tablette bascule toute seule à l'heure dite
+- **Home Assistant**, en lecture seule, dans Réglages › Services (jeton d'accès longue durée) : widget **Météo** (maintenant et 3 jours) et widget **Maison** (8 capteurs au plus, valeurs lisibles : « Ouverte », « 21,5 °C »). La tablette ne reçoit que les valeurs, jamais les identifiants d'entités
+- Horloge seule : grande horloge centrée (créneau de nuit)
+
+#### Fixed
+- Tablette en paysage (1280 × 800) : au repos, les panneaux du bas étaient coupés ; pendant le générique, Sous-titres, Son et Fiche sortaient de l'écran
+
 ### Trakt : ma note partout
 
 #### Added
