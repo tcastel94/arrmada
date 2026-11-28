@@ -8,6 +8,16 @@ import { prettyName, prettyTimeLeft, releaseTypeLabel, releaseWhen, type Ambient
 import { cn } from "@/lib/utils";
 import { u } from "../_lib/units";
 
+/**
+ * Liste qui ne montre que les lignes ENTIÈRES qui tiennent dans le panneau.
+ * Astuce CSS, sans calcul en JavaScript : une colonne flex qui passe à la
+ * colonne suivante (flex-wrap) quand la hauteur manque. Chaque ligne fait
+ * toute la largeur (w-full sur les <li>), donc la colonne suivante tombe à
+ * droite, hors du panneau, et overflow-hidden la cache. Les premières
+ * lignes (les plus proches dans le temps) restent visibles.
+ */
+const LISTE_AJUSTEE = "flex min-h-0 flex-1 flex-col flex-wrap overflow-hidden [&>li]:w-full";
+
 function Panel({
     icon: Icon,
     title,
@@ -21,14 +31,15 @@ function Panel({
 }) {
     return (
         <section
-            className={cn("min-w-0 border border-white/[0.07] bg-white/[0.03]", className)}
+            className={cn("flex min-w-0 flex-col border border-white/[0.07] bg-white/[0.03] landscape:min-h-0", className)}
             style={{ padding: u(2.8), borderRadius: u(2) }}
         >
             <p
-                className="flex items-center uppercase text-slate-500"
+                className="flex shrink-0 items-center whitespace-nowrap uppercase text-slate-500"
                 style={{ fontSize: u(2.6), gap: u(1.2), letterSpacing: "0.18em", marginBottom: u(2) }}
             >
-                <Icon style={{ width: u(2.8), height: u(2.8) }} /> {title}
+                {/* Une ligne : « YAMAHA RX-A2A » passait sur deux et poussait le volume hors du cadre */}
+                <Icon className="shrink-0" style={{ width: u(2.8), height: u(2.8) }} /> <span className="truncate">{title}</span>
             </p>
             {children}
         </section>
@@ -46,7 +57,7 @@ export function UpcomingPanel({
 }) {
     return (
         <Panel icon={CalendarClock} title="À venir" className="flex-[1.7]">
-            <ul className="flex flex-col" style={{ gap: u(0.6), fontSize: u(3.4) }}>
+            <ul className={LISTE_AJUSTEE} style={{ gap: u(0.6), fontSize: u(3.4) }}>
                 {upcoming.map((item, i) => (
                     <li key={`${item.title}-${item.label}-${i}`}>
                         {/* Toute la ligne se touche : fiche de la sortie */}
@@ -75,7 +86,7 @@ export function UpcomingPanel({
 export function DownloadsPanel({ downloads, onOpen }: { downloads: Ambient["downloads"]; onOpen: (key: string, title: string) => void }) {
     return (
         <Panel icon={Download} title="Téléchargements" className="flex-[1.3]">
-            <ul className="flex flex-col" style={{ gap: u(1), fontSize: u(3.2) }}>
+            <ul className={LISTE_AJUSTEE} style={{ gap: u(1), fontSize: u(3.2) }}>
                 {downloads.map((d, i) => (
                     <li key={`${d.key ?? d.title}-${i}`}>
                         <button
@@ -108,7 +119,8 @@ export function AmpPanel({ amp }: { amp: NonNullable<Ambient["amp"]> }) {
     return (
         <Panel icon={Speaker} title={amp.name || "Ampli"} className="flex-[0.9]">
             {on ? (
-                <div className="flex flex-col" style={{ gap: u(1) }}>
+                // overflow-hidden : panneau rétréci (« Ce soir » affiché), le programme sonore cède en premier
+                <div className="flex min-h-0 flex-col overflow-hidden" style={{ gap: u(1) }}>
                     <p className="flex items-center leading-none tabular-nums text-slate-100" style={{ fontSize: u(9), gap: u(1.2) }}>
                         {amp.mute ? <VolumeX className="text-amber-300" style={{ width: u(6), height: u(6) }} /> : null}
                         {amp.volume_pct ?? "—"}

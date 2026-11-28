@@ -53,8 +53,10 @@ export function RemoteButton({
         <button
             type="button"
             onClick={onClick}
+            // min-w-0 + texte tronqué : sur un écran étroit, ce bouton rétrécit
+            // plutôt que de pousser les boutons ronds hors de l'écran
             className={cn(
-                "flex shrink-0 items-center rounded-full font-medium transition-colors active:scale-95",
+                "flex min-w-0 items-center rounded-full font-medium transition-colors active:scale-95",
                 primary
                     ? "bg-[#4A9EFF] text-[#0b1220] hover:bg-[#6cb1ff]"
                     : accent
@@ -63,8 +65,8 @@ export function RemoteButton({
             )}
             style={{ height: u(8.5), padding: `0 ${u(2.6)}`, gap: u(1.1), fontSize: u(3) }}
         >
-            {children}
-            <span>{label}</span>
+            <span className="shrink-0">{children}</span>
+            <span className="truncate">{label}</span>
         </button>
     );
 }

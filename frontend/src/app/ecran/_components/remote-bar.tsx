@@ -38,9 +38,14 @@ export function RemoteBar({
     const [person, setPerson] = useState<AmbientCast | null>(null);
     const [busy, setBusy] = useState(false);
     const [failed, setFailed] = useState(false);
-    const skip = activeSkip(playing, position);
     // Générique commencé et épisode suivant connu : « Épisode suivant »
     const nextReady = !!playing.next_up && playing.credits_at > 0 && position >= playing.credits_at;
+    // Une seule action du moment à la fois : la ligne tient à peine sur la
+    // tablette (rendu 1280 × 800 du 28/11/2026 : « Passer le générique » +
+    // « Épisode suivant » poussaient Sous-titres, Son et Fiche hors de
+    // l'écran). Pendant le générique, « Épisode suivant » l'emporte : c'est
+    // ce qu'on veut faire, et passer le générique y mène de toute façon.
+    const skip = nextReady ? null : activeSkip(playing, position);
 
     const run = async (command: RemoteAction) => {
         setBusy(true);
@@ -56,8 +61,18 @@ export function RemoteBar({
 
     return (
         <>
-            {/* Une seule ligne : boutons ronds, seul l'action du moment (intro, suivant) garde son texte */}
-            <div className="flex items-center" style={{ gap: u(1.2) }}>
+            {/* Une seule ligne : boutons ronds, seul l'action du moment (intro, suivant) garde son texte.
+                « relative » : le message d'échec flotte au-dessus de la ligne au lieu
+                d'en ajouter une (il ne reste que quelques pixels de libre en hauteur). */}
+            <div className="relative flex items-center" style={{ gap: u(1.2) }}>
+                {failed && (
+                    <p
+                        className="absolute bottom-full left-0 rounded-full bg-black/80 text-amber-300"
+                        style={{ fontSize: u(2.8), marginBottom: u(1), padding: `${u(0.4)} ${u(1.6)}` }}
+                    >
+                        La TV n&apos;a pas répondu : réessaie dans un instant.
+                    </p>
+                )}
                 <RemoteButton label="Reculer de 10 s" caption="10" round onClick={() => run({ action: "seek", value: -10 })}>
                     <RotateCcw style={{ width: u(3.4), height: u(3.4) }} />
                 </RemoteButton>
@@ -79,7 +94,7 @@ export function RemoteBar({
                     </RemoteButton>
                 )}
                 {nextReady && (
-                    <RemoteButton label="Épisode suivant" accent onClick={() => run({ action: "next" })}>
+                    <RemoteButton label="Suivant" accent onClick={() => run({ action: "next" })}>
                         <SkipForward style={{ width: u(3.8), height: u(3.8) }} />
                     </RemoteButton>
                 )}
@@ -100,11 +115,6 @@ export function RemoteBar({
                     </RemoteButton>
                 )}
             </div>
-            {failed && (
-                <p className="text-amber-300/80" style={{ fontSize: u(2.8) }}>
-                    La TV n&apos;a pas répondu : réessaie dans un instant.
-                </p>
-            )}
 
             {sheet && (
                 <SheetFrame

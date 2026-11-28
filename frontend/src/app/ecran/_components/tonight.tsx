@@ -30,7 +30,8 @@ export function TonightShelf({ tonight, inRoom, onPlay }: { tonight: NonNullable
     const [chosen, setChosen] = useState<AmbientTile | null>(null);
     if (!active) return null;
     return (
-        <section className="flex min-h-0 flex-col" style={{ gap: u(1.8) }}>
+        // shrink-0 : les affiches gardent toujours leur taille ; ce sont les panneaux du bas qui cèdent
+        <section className="flex shrink-0 flex-col" style={{ gap: u(1.8) }}>
             <div className="flex items-center" style={{ gap: u(1.2) }}>
                 <p className="flex items-center text-slate-300" style={{ fontSize: u(3.4), gap: u(1.2), marginRight: u(1.5) }}>
                     <Popcorn style={{ width: u(3.6), height: u(3.6) }} className="text-[#4A9EFF]" />

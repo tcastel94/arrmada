@@ -40,7 +40,12 @@ export function RestView({
     // « dans le salon » / « dans la salle de cinéma »
     const inRoom = room ? ` dans ${room === "Salle de cinéma" ? "la salle de cinéma" : `le ${room.toLowerCase()}`}` : "";
     return (
-        <div className="flex min-h-[100dvh] flex-col justify-between" style={{ padding: u(hasTonight ? 4 : 5), gap: u(hasTonight ? 2.5 : 4) }}>
+        // Paysage (tablette sous la TV) : hauteur FIXE de l'écran, personne ne
+        // fait défiler un écran posé. Ce qui ne tient pas est retiré des listes
+        // du bas (voir rest-panels.tsx), au lieu d'être coupé par le bord
+        // (rendu 1280 × 800 du 28/11/2026 : 870 px de contenu pour 800).
+        // Portrait : la page défile, comme avant.
+        <div className="flex min-h-[100dvh] flex-col justify-between landscape:h-[100dvh]" style={{ padding: u(hasTonight ? 4 : 5), gap: u(hasTonight ? 2.5 : 4) }}>
             <header className="flex items-start justify-between" style={{ gap: u(3) }}>
                 <div>
                     {/* Horloge plus petite quand « Ce soir » prend la place */}
@@ -71,7 +76,8 @@ export function RestView({
             )}
 
             {hasPanels && (
-                <div className="flex portrait:flex-col" style={{ gap: u(3) }}>
+                // min-h-0 : la rangée des panneaux peut rétrécir, l'horloge et « Ce soir » non
+                <div className="flex portrait:flex-col landscape:min-h-0" style={{ gap: u(3) }}>
                     {data.upcoming.length > 0 && (
                         <UpcomingPanel upcoming={data.upcoming} now={now} onOpen={(item) => setSheet({ kind: "upcoming", item })} />
                     )}
