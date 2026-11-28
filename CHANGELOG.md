@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Appli Android : mode écran d'appoint** (Réglages › Passer en mode écran d'appoint) : la page `/ecran` en plein écran, toujours allumée, luminosité réglée par la page sans licence Fully Kiosk ; ArrMada peut devenir l'appli d'accueil de la tablette (démarrage automatique). Sortie : 5 touchers rapides dans le coin en haut à gauche
 
 #### Fixed
+- **Mode écran : impossible de revenir à l'appli** une fois la page appairée (Retour ne faisait rien, et le geste du coin n'était pas visible). Un petit bouton « ⋮ » presque transparent en haut à droite et la touche Retour ouvrent maintenant le menu (Recharger, Réglages ArrMada, Quitter le mode écran) ; Quitter demande une confirmation
 - Tablette en paysage (1280 × 800) : au repos, les panneaux du bas étaient coupés ; pendant le générique, Sous-titres, Son et Fiche sortaient de l'écran
 
 ### Trakt : ma note partout

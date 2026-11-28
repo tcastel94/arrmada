@@ -68,9 +68,10 @@ télécommande tactile : [ADR-023](../docs/adr/023-widgets-ecran.md)). Ce mode
 | Verrouillage strict (mode kiosque) | Non : il faudrait une tablette réinitialisée (« propriétaire de l'appareil ») |
 
 La page s'appaire elle-même, comme sous Fully (code à valider dans
-*Réglages › Kodi › Appareils*). **Sortie** : 5 touchers rapides dans le coin en
-haut à gauche → Recharger, Réglages ArrMada, Quitter le mode écran (l'ancien
-accueil d'Android revient). Code : `screen/ScreenActivity.kt`,
+*Réglages › Kodi › Appareils*). **Menu** : petit bouton « ⋮ » discret en haut à
+droite, ou touche Retour, ou 5 touchers rapides dans le coin en haut à gauche
+→ Recharger, Réglages ArrMada, Quitter le mode écran (avec confirmation ;
+l'ancien accueil d'Android revient). Code : `screen/ScreenActivity.kt`,
 règles testées dans `data/ScreenModeLogic.kt`.
 
 ### Depuis l'extérieur : par ton VPN
