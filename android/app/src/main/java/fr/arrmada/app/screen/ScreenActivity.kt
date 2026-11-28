@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +24,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
@@ -51,8 +53,10 @@ import fr.arrmada.app.data.ScreenModeLogic
  *    d'Android (alias ScreenHome du manifeste, activé seulement en mode
  *    écran). Android la relance alors aussi après un plantage.
  *
- * Sortie : 5 touchers en moins de 3 s dans le coin en haut à gauche ouvrent
- * un petit menu (Recharger, Réglages ArrMada, Quitter le mode écran).
+ * Sortie : un petit bouton discret en haut à droite, la touche Retour, ou
+ * 5 touchers en moins de 3 s dans le coin en haut à gauche ouvrent un petit
+ * menu (Recharger, Réglages ArrMada, Quitter le mode écran). Quitter demande
+ * une confirmation, pour qu'un enfant ne sorte pas du mode par hasard.
  *
  * LIMITE : ce n'est pas un vrai verrouillage (« mode kiosque » d'Android, qui
  * exige une tablette réinitialisée). Le geste « Accueil » d'Android ramène
@@ -83,10 +87,11 @@ class ScreenActivity : ComponentActivity() {
         hideSystemBars()
         createWebView()
         addCornerZone()
+        addMenuButton()
 
-        // Retour : la page n'a pas d'historique utile ; on ne quitte pas l'écran
+        // Retour : la page n'a pas d'historique utile ; il ouvre le menu de sortie
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = Unit
+            override fun handleOnBackPressed() = showExitMenu()
         })
     }
 
@@ -150,19 +155,57 @@ class ScreenActivity : ComponentActivity() {
         root.addView(corner, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START))
     }
 
+    /**
+     * Bouton « ⋮ » presque transparent en haut à droite : l'accès visible au
+     * menu. Le coin haut droit de l'écran est libre sur toutes les vues de la
+     * page (les fiches sont centrées, avec une marge).
+     */
+    private fun addMenuButton() {
+        val dp = resources.displayMetrics.density
+        val size = (40 * dp).toInt()
+        val button = TextView(this).apply {
+            text = "⋮"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(140, 0, 0, 0))
+            }
+            alpha = 0.3f
+            contentDescription = "Menu de l'écran d'appoint"
+            setOnClickListener { showExitMenu() }
+        }
+        val margin = (8 * dp).toInt()
+        root.addView(
+            button,
+            FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply { setMargins(margin, margin, margin, margin) },
+        )
+    }
+
     private fun showExitMenu() {
+        if (isFinishing) return
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Écran d'appoint")
             .setItems(arrayOf("Recharger la page", "Réglages ArrMada", "Quitter le mode écran")) { _, which ->
                 when (which) {
                     0 -> web?.reload()
                     1 -> openApp()
-                    2 -> {
-                        setEnabled(this, false)
-                        openApp()
-                        finish()
-                    }
+                    2 -> confirmQuit()
                 }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    private fun confirmQuit() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Quitter le mode écran ?")
+            .setMessage("La tablette reprendra son accueil habituel. Pour revenir : Réglages › Passer en mode écran d'appoint.")
+            .setPositiveButton("Quitter") { _, _ ->
+                setEnabled(this, false)
+                openApp()
+                finish()
             }
             .setNegativeButton("Annuler", null)
             .show()
