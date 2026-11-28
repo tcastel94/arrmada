@@ -41,6 +41,7 @@ import fr.arrmada.app.ui.player.ScreenCapabilities
 import fr.arrmada.app.ui.theme.ArrColors
 import kotlinx.coroutines.launch
 import fr.arrmada.app.ArrMadaApplication
+import fr.arrmada.app.screen.ScreenActivity
 import fr.arrmada.app.BuildConfig
 
 // Écran Réglages de l'appli TV (serveur, appairage, accueil, touches volume…).
@@ -92,6 +93,8 @@ internal fun SettingsScreen(app: ArrMadaApplication, onChangeServer: () -> Unit,
             color = ArrColors.TextSecondary,
             modifier = Modifier.padding(top = 8.dp),
         )
+        // Tablette sous la TV : l'appli devient l'écran d'appoint (remplace Fully Kiosk, ADR-023)
+        if (!LocalScreen.current.isTv) ScreenModeSetting()
         HomeLayoutSetting(app)
         // Touches volume de la télécommande → ampli Yamaha de la pièce (ADR-013)
         if (LocalScreen.current.isTv) AmpVolumeKeysSetting(app)
@@ -194,6 +197,31 @@ private fun AmpVolumeKeysSetting(app: ArrMadaApplication) {
         } else {
             "Android TV garde les touches volume pour lui : pour qu’ArrMada les envoie à l’ampli Yamaha, active « ArrMada : volume de l’ampli » dans Paramètres › Accessibilité (une seule fois). Autre solution sans ArrMada : régler la télécommande de la Shield en IR sur l’ampli, ou activer le HDMI-CEC de l’ampli."
         },
+        style = MaterialTheme.typography.bodyMedium,
+        color = ArrColors.TextSecondary,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+/**
+ * Réglage « Mode écran d'appoint » (tablette, téléphone) : l'appli affiche
+ * la page /ecran du serveur en plein écran et devient l'accueil d'Android.
+ */
+@Composable
+private fun ScreenModeSetting() {
+    val context = LocalContext.current
+    Text("Écran d’appoint", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
+    ArrButton(
+        "Passer en mode écran d’appoint",
+        {
+            ScreenActivity.setEnabled(context, true)
+            context.startActivity(Intent(context, ScreenActivity::class.java))
+        },
+        leading = "▣",
+        modifier = Modifier.padding(top = 10.dp),
+    )
+    Text(
+        "Pour la tablette sous la TV : la page /ecran en plein écran, toujours allumée, luminosité réglée par la page (sombre pendant un film). Remplace Fully Kiosk. Au premier appui sur Accueil, choisis ArrMada puis « Toujours » : l’écran revient alors au démarrage de la tablette. Pour en sortir : 5 touchers rapides dans le coin en haut à gauche.",
         style = MaterialTheme.typography.bodyMedium,
         color = ArrColors.TextSecondary,
         modifier = Modifier.padding(top = 8.dp),

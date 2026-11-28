@@ -47,6 +47,11 @@ en plus la météo et quelques capteurs de la maison (Home Assistant).
 
 - Widgets : Horloge, Ce soir, À venir, Téléchargements, Ampli, Météo, Maison
   (8 capteurs au plus). « Horloge » seule : grande horloge centrée.
-- Fully Kiosk n'est plus nécessaire pour choisir l'affichage ; il reste
-  utile pour garder l'écran allumé. Le remplacer par un « mode écran » de
-  l'appli Android (luminosité sans licence PLUS) est un chantier à part.
+- **Mode écran de l'appli Android** (remplace Fully Kiosk, dont la
+  luminosité et le pilotage à distance demandent la licence PLUS) : la page
+  `/ecran` dans une WebView plein écran, toujours allumée ; l'appli expose à
+  la page le même pont `window.fully.setScreenBrightness` que Fully, la page
+  n'a donc pas changé. Démarrage avec la tablette en devenant l'appli
+  d'accueil d'Android (alias désactivé hors mode écran). Pas de verrouillage
+  strict : il exigerait une tablette réinitialisée. Le verrouillage pendant
+  un film par Fully (`fully_kiosk.py`) reste possible pour qui a la licence.
