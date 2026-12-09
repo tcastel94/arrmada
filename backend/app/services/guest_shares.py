@@ -196,6 +196,9 @@ def guest_policy(share: GuestShare, known_library_ids: set[str]) -> dict[str, An
         "EnableLyricManagement": False,
         "EnablePublicSharing": False,
         "SyncPlayAccess": "None",
+        "EnableAllChannels": False,
+        "EnabledChannels": [],
+        "EnableSyncTranscoding": False,
         # Ouvert : regarder, y compris en version convertie (débit plafonné)
         "EnableRemoteAccess": True,
         "EnableMediaPlayback": True,
@@ -269,7 +272,9 @@ def _clean(data: dict[str, Any], known_library_ids: set[str]) -> dict[str, Any]:
                 parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
             except (AttributeError, ValueError) as exc:
                 raise ShareError(422, "Date de fin illisible.") from exc
-            out["expires_at"] = _aware(parsed)
+            # Converti en UTC : SQLite n'enregistre pas le fuseau, il relirait
+            # « 23:59 à UTC+5 » comme « 23:59 UTC ».
+            out["expires_at"] = _aware(parsed).astimezone(UTC)
     if "disabled" in data:
         if not isinstance(data["disabled"], bool):
             raise ShareError(422, "« Suspendu » doit valoir vrai ou faux.")
@@ -297,7 +302,12 @@ def _state(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> str
         return "missing"  # compte supprimé à la main dans Jellyfin
     if share.disabled:
         return "suspended"
-    return "expired" if is_expired(share) else "active"
+    if is_expired(share):
+        return "expired"
+    # Coupé dans Jellyfin alors que rien ici ne le demande : Jellyfin l'a bloqué
+    # de lui-même après 5 mots de passe faux. Le dire, plutôt qu'afficher « Actif ».
+    policy = jf_users[share.jellyfin_user_id].get("Policy") or {}
+    return "locked" if policy.get("IsDisabled") else "active"
 
 
 def _public(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> dict[str, Any]:

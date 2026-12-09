@@ -117,6 +117,7 @@ test("compte supprimé dans Jellyfin et plafond de débit ignoré : visibles à 
                         guest({ state: "missing" }),
                         guest({ id: 2, name: "Paul", username: "paul", libraries: [], state: "expired", expires_at: "2026-01-01T00:00:00+00:00" }),
                         guest({ id: 3, name: "Léa", username: "lea", state: "suspended", disabled: true }),
+                        guest({ id: 4, name: "Zoé", username: "zoe", state: "locked" }),
                     ],
                 }),
         ],
@@ -127,6 +128,9 @@ test("compte supprimé dans Jellyfin et plafond de débit ignoré : visibles à 
     await expect(page.getByTestId("guest-2")).toContainText("Expiré");
     await expect(page.getByTestId("guest-2")).toContainText("Toute la médiathèque");
     await expect(page.getByTestId("guest-3")).toContainText("Suspendu");
+    // Bloqué par Jellyfin après trop de mots de passe faux : on le dit, et on peut débloquer
+    await expect(page.getByTestId("guest-4")).toContainText("Bloqué dans Jellyfin");
+    await expect(page.getByRole("button", { name: "Débloquer Zoé" })).toBeVisible();
     await expect(page.getByTestId("bitrate-notice")).toContainText("Aucun proxy connu");
     // Un compte introuvable ne se modifie plus : il ne reste qu'à le supprimer
     await expect(page.getByRole("button", { name: "Modifier Mamie" })).toHaveCount(0);
@@ -150,4 +154,30 @@ test("Jellyfin éteint : l'erreur s'affiche, la liste reste", async ({ page }) =
     await expect(page.getByRole("alert").filter({ hasText: "Jellyfin ne répond pas" })).toBeVisible();
     await expect(page.getByTestId("guest-1")).toContainText("État inconnu");
     await expect(page.getByRole("button", { name: "Inviter quelqu'un" })).toBeDisabled();
+});
+
+test.describe("à l'ouest de Greenwich", () => {
+    // La date de fin se lit et s'écrit dans le fuseau du navigateur : modifier un
+    // invité sans toucher à la date ne doit pas la décaler d'un jour.
+    test.use({ timezoneId: "America/New_York" });
+
+    test("modifier un invité garde sa date de fin", async ({ page }) => {
+        // 15 décembre 23:59:59 à New York = 16 décembre 04:59:59 UTC
+        const item = guest({ expires_at: "2026-12-16T04:59:59+00:00" });
+        let patched: Record<string, unknown> | null = null;
+        await mockApi(page, [[/^\/api\/shares$/, () => overview({ items: [item] })]]);
+        await page.route(/\/api\/shares\/1$/, async (route) => {
+            patched = route.request().postDataJSON() as Record<string, unknown>;
+            return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(item) });
+        });
+
+        await page.goto("/settings/partages");
+        await page.getByRole("button", { name: "Modifier Mamie" }).click();
+        const form = page.getByRole("dialog");
+        await expect(form.getByLabel("Fin de l'accès (facultatif)")).toHaveValue("2026-12-15");
+        await form.getByRole("button", { name: "Enregistrer" }).click();
+
+        await expect(page.getByText("Invité enregistré")).toBeVisible();
+        expect(patched).toMatchObject({ expires_at: "2026-12-16T04:59:59.000Z" });
+    });
 });

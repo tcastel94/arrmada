@@ -69,8 +69,8 @@ main dans Jellyfin.
 création et à chaque modification :
 
 - **fermé** : administration, suppression, téléchargement, conversion pour
-  emport, TV en direct, contrôle d'autres appareils, gestion des collections
-  et des sous-titres, partage public, SyncPlay ;
+  emport, TV en direct, chaînes, contrôle d'autres appareils, gestion des
+  collections et des sous-titres, partage public, SyncPlay ;
 - **ouvert** : la lecture, y compris convertie ; l'accès distant ;
 - compte **masqué** de l'écran de connexion, bloqué après 5 échecs ;
 - `IsDisabled` = suspendu à la main **ou** date de fin dépassée.
@@ -90,6 +90,8 @@ seul, sauf s'il est aussi suspendu à la main.
 | Situation | Comportement |
 |---|---|
 | Jellyfin éteint | la page s'affiche avec les invités de la base (état « inconnu ») et le message d'erreur |
+| Compte bloqué par Jellyfin (5 mots de passe faux) | état « bloqué dans Jellyfin », bouton Débloquer (réapplique les droits) |
+| Jellyfin répond autre chose que du JSON (proxy, page de maintenance) | traité comme une panne : message d'erreur, pas de plantage |
 | Compte supprimé à la main dans Jellyfin | état « introuvable » ; il ne reste qu'à supprimer l'invité |
 | Écriture en base en échec après la création du compte | le compte Jellyfin est supprimé (pas d'orphelin) |
 | Suppression d'un invité, Jellyfin éteint | refusée : sinon le compte resterait actif sans plus apparaître dans ArrMada |

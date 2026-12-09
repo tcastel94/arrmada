@@ -50,6 +50,7 @@ const STATE_LABEL: Record<ShareState, string> = {
     active: "Actif",
     suspended: "Suspendu",
     expired: "Expiré",
+    locked: "Bloqué dans Jellyfin",
     missing: "Introuvable dans Jellyfin",
     unknown: "État inconnu",
 };
@@ -57,12 +58,23 @@ const STATE_TONE: Record<ShareState, string> = {
     active: "bg-success/15 text-success",
     suspended: "bg-white/10 text-muted-foreground",
     expired: "bg-warning/15 text-warning",
+    locked: "bg-warning/15 text-warning",
     missing: "bg-destructive/15 text-destructive",
     unknown: "bg-white/10 text-muted-foreground",
 };
 
 const selectClass =
     "h-10 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/**
+ * Jour (AAAA-MM-JJ) d'une date, dans le fuseau du navigateur. On ne coupe pas
+ * la chaîne ISO : elle est en UTC, et « 23:59 à New York » y tombe le lendemain.
+ */
+function localDay(iso: string): string {
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 function formatDate(iso: string | null): string {
     return iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
@@ -198,7 +210,7 @@ function GuestForm({
     const [picked, setPicked] = useState(initial.libraries.filter((id) => libraries.some((l) => l.id === id)));
     const [bitrate, setBitrate] = useState(initial.max_bitrate);
     const [sessions, setSessions] = useState(initial.max_sessions);
-    const [until, setUntil] = useState(initial.expires_at ? initial.expires_at.slice(0, 10) : "");
+    const [until, setUntil] = useState(initial.expires_at ? localDay(initial.expires_at) : "");
     // Liste vide = « tout » côté serveur : on refuse donc ici « rien de coché ».
     const noLibrary = !all && picked.length === 0;
     const bitrates = BITRATES.includes(bitrate / 1_000_000) ? BITRATES : [...BITRATES, bitrate / 1_000_000].sort((a, b) => a - b);
@@ -340,14 +352,17 @@ export default function SharesPage() {
     if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
 
     const blocker = inviteBlocker(data);
-    const toggle = (share: GuestShare) =>
+    // Un compte bloqué par Jellyfin se débloque en réappliquant ses droits (disabled: false).
+    const toggle = (share: GuestShare) => {
+        const reopen = share.disabled || share.state === "locked";
         update.mutate(
-            { id: share.id, disabled: !share.disabled },
+            { id: share.id, disabled: !reopen },
             {
-                onSuccess: () => toast.success(share.disabled ? `${share.name} peut de nouveau se connecter` : `${share.name} est suspendu`),
+                onSuccess: () => toast.success(reopen ? `${share.name} peut de nouveau se connecter` : `${share.name} est suspendu`),
                 onError: (e) => toast.error("Modification impossible", { description: e.message }),
             },
         );
+    };
 
     return (
         <div className="space-y-6">
@@ -410,6 +425,12 @@ export default function SharesPage() {
                                         {share.expires_at && ` · ${share.state === "expired" ? "accès terminé le" : "jusqu'au"} ${formatDate(share.expires_at)}`}
                                         {share.last_activity && ` · vu le ${formatDate(share.last_activity)}`}
                                     </p>
+                                    {share.state === "locked" && (
+                                        <p className="text-[11px] text-warning">
+                                            Trop de mots de passe faux : Jellyfin a bloqué ce compte. Débloque-le, et génère un nouveau mot de passe si
+                                            ton invité a perdu le sien.
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="flex shrink-0 items-center">
                                     {share.state !== "missing" && (
@@ -422,9 +443,9 @@ export default function SharesPage() {
                                                 size="sm"
                                                 onClick={() => toggle(share)}
                                                 disabled={update.isPending}
-                                                aria-label={`${share.disabled ? "Réactiver" : "Suspendre"} ${share.name}`}
+                                                aria-label={`${share.state === "locked" ? "Débloquer" : share.disabled ? "Réactiver" : "Suspendre"} ${share.name}`}
                                             >
-                                                {share.disabled ? <Play /> : <Pause />}
+                                                {share.disabled || share.state === "locked" ? <Play /> : <Pause />}
                                             </Button>
                                             <Button variant="ghost" size="sm" onClick={() => setRenewing(share)} aria-label={`Nouveau mot de passe pour ${share.name}`}>
                                                 <KeyRound />

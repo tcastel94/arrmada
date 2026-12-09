@@ -75,12 +75,34 @@ async def _call(
     return response
 
 
-def _info(data: dict[str, Any]) -> dict[str, str]:
+def _json(response: httpx.Response) -> Any:
+    """Corps JSON de la réponse. Une page HTML servie avec un code 200 (proxy,
+    page de maintenance, mauvaise adresse) devient une erreur lisible plutôt
+    qu'un plantage."""
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise JellyfinError(
+            "http",
+            "Jellyfin a répondu autre chose que prévu : vérifie son adresse dans "
+            "Réglages › Services.",
+        ) from exc
+
+
+def _info(data: Any) -> dict[str, str]:
+    if not isinstance(data, dict):
+        data = {}
     return {
         "id": str(data.get("Id") or ""),
         "version": str(data.get("Version") or ""),
         "name": str(data.get("ServerName") or ""),
     }
+
+
+def _list(response: httpx.Response) -> list[dict[str, Any]]:
+    """Liste d'objets attendue ; tout autre contenu est ignoré."""
+    data = _json(response)
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
 
 
 def _not_found(what: str) -> JellyfinError:
@@ -92,7 +114,7 @@ async def server_info(base: str, key: str) -> dict[str, str]:
     response = await _call("GET", base, key, "/System/Info")
     if response.status_code == 404:
         raise _not_found("/System/Info")
-    info = _info(response.json())
+    info = _info(_json(response))
     if jellyfin._version(info["version"]) < MIN_VERSION:
         raise JellyfinError(
             "version",
@@ -107,10 +129,7 @@ async def public_info(url: str) -> dict[str, str]:
     response = await _call("GET", url, None, "/System/Info/Public")
     if response.status_code == 404:
         raise _not_found("/System/Info/Public")
-    try:
-        return _info(response.json())
-    except ValueError as exc:  # une page HTML : ce n'est pas un Jellyfin
-        raise JellyfinError("http", "Cette adresse ne répond pas comme un Jellyfin.") from exc
+    return _info(_json(response))
 
 
 async def list_libraries(base: str, key: str) -> list[dict[str, str]]:
@@ -123,7 +142,7 @@ async def list_libraries(base: str, key: str) -> list[dict[str, str]]:
             "name": str(folder.get("Name") or ""),
             "type": str(folder.get("CollectionType") or ""),
         }
-        for folder in response.json()
+        for folder in _list(response)
         if folder.get("ItemId")
     ]
 
@@ -132,7 +151,7 @@ async def list_users(base: str, key: str) -> list[dict[str, Any]]:
     response = await _call("GET", base, key, "/Users")
     if response.status_code == 404:
         raise _not_found("/Users")
-    return list(response.json())
+    return _list(response)
 
 
 async def create_user(base: str, key: str, name: str, password: str) -> str:
@@ -142,7 +161,10 @@ async def create_user(base: str, key: str, name: str, password: str) -> str:
     )
     if response.status_code == 404:
         raise _not_found("/Users/New")
-    return str(response.json()["Id"])
+    data = _json(response)
+    if not isinstance(data, dict) or not data.get("Id"):
+        raise JellyfinError("http", "Jellyfin n'a pas rendu l'identifiant du compte créé.")
+    return str(data["Id"])
 
 
 async def set_policy(base: str, key: str, user_id: str, changes: dict[str, Any]) -> None:
@@ -151,7 +173,8 @@ async def set_policy(base: str, key: str, user_id: str, changes: dict[str, Any])
     current = await _call("GET", base, key, f"/Users/{user_id}")
     if current.status_code == 404:
         raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.")
-    policy = {**(current.json().get("Policy") or {}), **changes}
+    user = _json(current)
+    policy = {**((user.get("Policy") if isinstance(user, dict) else None) or {}), **changes}
     response = await _call("POST", base, key, f"/Users/{user_id}/Policy", json=policy)
     if response.status_code == 404:
         raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.")
@@ -191,7 +214,7 @@ async def known_proxies(base: str, key: str) -> list[str] | None:
         response = await _call("GET", base, key, "/System/Configuration/network")
         if response.status_code == 404:
             return None
-        proxies = response.json().get("KnownProxies")
-    except (JellyfinError, ValueError, AttributeError):
+        proxies = _json(response).get("KnownProxies")
+    except (JellyfinError, AttributeError):
         return None
     return [str(p) for p in proxies] if isinstance(proxies, list) else None

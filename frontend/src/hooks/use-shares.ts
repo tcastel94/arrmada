@@ -13,8 +13,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-client";
 
-/** `missing` : compte supprimé à la main dans Jellyfin ; `unknown` : Jellyfin injoignable. */
-export type ShareState = "active" | "suspended" | "expired" | "missing" | "unknown";
+/**
+ * `locked` : Jellyfin a bloqué le compte de lui-même (5 mots de passe faux) ;
+ * `missing` : compte supprimé à la main dans Jellyfin ; `unknown` : Jellyfin injoignable.
+ */
+export type ShareState = "active" | "suspended" | "expired" | "locked" | "missing" | "unknown";
 
 export interface GuestShare {
     id: number;

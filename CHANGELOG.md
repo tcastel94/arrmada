@@ -15,9 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mot de passe à usage unique** : généré par ArrMada, affiché une seule fois, jamais stocké ; « Nouveau mot de passe » en génère un autre
 - **Suspendre, réactiver, supprimer** un invité ; un accès arrivé à son terme est coupé tout seul (vérifié toutes les 15 minutes)
 - **Adresse de Jellyfin depuis Internet** : `https://` obligatoire, bouton Tester qui vérifie que l'adresse mène bien à ton Jellyfin
+- Un compte bloqué par Jellyfin après 5 mots de passe faux s'affiche « Bloqué dans Jellyfin », avec un bouton Débloquer
 - Avertissement quand aucun proxy connu n'est déclaré dans Jellyfin : dans ce cas le plafond de débit n'est pas appliqué
 - Guide [Ouvrir Jellyfin sur Internet](docs/partage-invites.md) : reverse proxy, HTTPS, ce qu'il ne faut jamais ouvrir
-- Serveur : `GET/POST /api/shares`, `PATCH/DELETE /api/shares/{id}`, `POST /api/shares/{id}/password`, `PUT /api/shares/public-url`, `POST /api/shares/public-url/test`, réservées à la web app. Jellyfin 10.10 minimum. 38 tests serveur, 4 tests navigateur
+- Serveur : `GET/POST /api/shares`, `PATCH/DELETE /api/shares/{id}`, `POST /api/shares/{id}/password`, `PUT /api/shares/public-url`, `POST /api/shares/public-url/test`, réservées à la web app. Jellyfin 10.10 minimum. 43 tests serveur, 5 tests navigateur
 
 ### Écran du salon : widgets par créneau horaire, météo et maison
 

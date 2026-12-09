@@ -69,6 +69,7 @@ def _reset_jf() -> None:
         proxies=[],
         policy_calls=0,
         hits=0,
+        html=False,
         seq=0,
     )
 
@@ -91,6 +92,8 @@ def _jf_handle(request: httpx.Request) -> httpx.Response:
         )
     if request.headers.get("Authorization") != 'MediaBrowser Token="j-key"':
         return httpx.Response(401)
+    if JF["html"]:  # un proxy ou une page de maintenance répond à la place de Jellyfin
+        return httpx.Response(200, text="<html>Maintenance</html>")
     body = json.loads(request.content or b"{}")
     users = JF["users"]
     if path == "/System/Info":
@@ -683,3 +686,70 @@ def test_expiry_job_is_registered() -> None:
     guest_shares_task.register(scheduler)
     job = scheduler.get_job("guest_shares_expiry")
     assert job is not None and job.trigger.interval == timedelta(minutes=15)
+
+
+# ── Corrections issues de la relecture finale ───────────────────
+
+
+async def test_expiry_with_offset_is_stored_as_the_same_instant(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    """SQLite oublie le fuseau : on convertit en UTC avant d'écrire, sinon
+    23:59 à UTC+5 serait relu comme 23:59 UTC (5 h d'accès en trop)."""
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf, expires_at="2030-12-15T23:59:59+05:00"))["share"]
+    assert share["expires_at"] == "2030-12-15T18:59:59+00:00"
+    assert (await _items(client, fake_jf))[0]["expires_at"] == "2030-12-15T18:59:59+00:00"
+
+
+async def test_overview_survives_a_non_json_answer(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    JF["html"] = True
+    r = await client.get("/api/shares", headers=fake_jf)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["jellyfin"]["reachable"] is False and "Jellyfin" in body["jellyfin"]["error"]
+    assert [i["state"] for i in body["items"]] == ["unknown"]
+    r = await client.post("/api/shares", json={"name": "Léa"}, headers=fake_jf)
+    assert r.status_code == 502
+
+
+async def test_account_locked_by_jellyfin_is_shown_and_can_be_unlocked(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    """Après 5 mots de passe faux, Jellyfin désactive le compte de lui-même :
+    ArrMada ne doit pas continuer d'afficher « Actif »."""
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    _jf_user("paul")["Policy"]["IsDisabled"] = True
+    assert (await _items(client, fake_jf))[0]["state"] == "locked"
+    r = await client.patch(f"/api/shares/{share['id']}", json={"disabled": False}, headers=fake_jf)
+    assert r.status_code == 200
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+    assert (await _items(client, fake_jf))[0]["state"] == "active"
+
+
+async def test_unlisted_rights_are_closed_too(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    p = _jf_user("paul")["Policy"]
+    assert p["EnableAllChannels"] is False and p["EnabledChannels"] == []
+    assert p["EnableSyncTranscoding"] is False
+
+
+async def test_policy_failure_removes_the_jellyfin_account(
+    client: AsyncClient, fake_jf: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _ready(client, fake_jf)
+
+    async def refuse(*_a: Any, **_k: Any) -> None:
+        raise ju.JellyfinError("http", "Jellyfin a refusé la demande (erreur 500).")
+
+    monkeypatch.setattr(ju, "set_policy", refuse)
+    r = await client.post("/api/shares", json={"name": "Paul"}, headers=fake_jf)
+    assert r.status_code == 502
+    assert set(JF["users"]) == {"u-admin"}  # jamais de compte aux droits par défaut
+    assert await _items(client, fake_jf) == []

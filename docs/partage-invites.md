@@ -84,6 +84,7 @@ ce soit, voir les autres comptes. Il n'a aucun accès à ArrMada.
 | Débit montant faible (ADSL, 4G) | image qui se fige chez l'invité, et chez toi quand il regarde | baisse le débit maximum à 4 ou 2 Mb/s |
 | Port d'ArrMada ouvert « pour tester » | toute ton installation est exposée | referme-le : le partage n'en a pas besoin |
 | Compte supprimé à la main dans Jellyfin | l'invité apparaît « Introuvable dans Jellyfin » | supprime-le dans ArrMada, puis réinvite |
+| Cinq mots de passe faux de suite | Jellyfin bloque le compte ; l'invité apparaît « Bloqué dans Jellyfin » | clique sur Débloquer, et génère un nouveau mot de passe s'il a perdu le sien |
 | Jellyfin éteint | la page Partages l'indique ; rien ne peut être modifié ni supprimé | redémarre Jellyfin |
 
 ## 6. À qui partager
