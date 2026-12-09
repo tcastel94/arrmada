@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Garde-fou « Bloqué par sécurité »** : après chaque changement, ArrMada compte ce que le compte de l'invité voit réellement dans Jellyfin. S'il voit plus que sa sélection, son compte est coupé jusqu'à ce que ce soit corrigé
 - Serveur : `scope` et `titles` sur `POST /api/shares` et `PATCH /api/shares/{id}` ; les invités existants gardent leur périmètre. 38 tests serveur et 4 tests navigateur en plus
 
+- **« Partager avec… » sur la fiche d'un film ou d'une série** (menu « ⋯ ») : coche les invités qui peuvent regarder ce titre, sans passer par les réglages. Seuls les invités limités à une sélection de titres sont cochables ; les autres sont affichés avec la raison. 3 tests navigateur
+
 #### Changed
 - ArrMada écrit des étiquettes `arrmada-invite-…` sur les fiches Jellyfin des titres partagés à l'unité (tes propres étiquettes ne sont pas touchées)
 

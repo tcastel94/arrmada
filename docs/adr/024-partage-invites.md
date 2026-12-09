@@ -161,6 +161,11 @@ propriétaire le repasse sur un autre périmètre. Une mesure impossible ne
 conclut rien. Analogie infra : on ne relit pas la règle du pare-feu, on
 teste le port depuis l'extérieur.
 
+**« Partager avec… » sur la fiche d'un titre** (web app uniquement) : même
+effet que la fenêtre des réglages, par la même route `PATCH`, sans code
+serveur en plus. Seuls les invités en mode `titles` y sont cochables : cocher
+un invité `all` ou `libraries` changerait son périmètre par effet de bord.
+
 Limites : 500 titres par invité ; pas de choix par saison ou épisode ; pas
 de listes réutilisables entre invités.
 
@@ -233,6 +238,5 @@ blocage est levé.
 
 ## Plus tard
 
-- Listes de titres réutilisables entre invités, choix par saison, bouton
-  « Partager avec… » sur la fiche d'un film.
+- Listes de titres réutilisables entre invités, choix par saison.
 - Suivi de ce que regardent les invités dans l'activité d'ArrMada.

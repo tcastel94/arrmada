@@ -34,6 +34,7 @@ import {
     Play,
     Radar,
     Search,
+    Share2,
     SlidersHorizontal,
     Trash2,
     Wand2,
@@ -58,6 +59,7 @@ import { ROOM_META, describeApplied, soundProgramShortLabel, volumePct } from "@
 import { useScrapeMedia, type MediaDetail } from "@/hooks/use-media";
 import { useTriggerMediaSearch } from "@/hooks/use-media-actions";
 import { cn } from "@/lib/utils";
+import { ShareWithDialog } from "./share-dialog";
 import { seriesStats } from "./labels";
 
 interface ActionBarProps {
@@ -74,6 +76,10 @@ export function ActionBar({ media, onEdit, onMove, onDelete, onManualSearch }: A
     const arr = isMovie ? "Radarr" : "Sonarr";
     const triggerSearch = useTriggerMediaSearch();
     const scrape = useScrapeMedia();
+    // « Partager avec… » : il faut l'identifiant qui relie ce titre à sa fiche Jellyfin
+    // (TMDB pour un film, TVDB pour une série). Sans lui, pas de partage à l'unité.
+    const [shareOpen, setShareOpen] = useState(false);
+    const shareId = isMovie ? media.tmdb_id : media.tvdb_id;
     const playable = isMovie && !!media.has_file && !!media.tmdb_id;
     const missing = !isMovie ? seriesStats(media.seasons).missing : 0;
     // Vu / reprise partagés par les TV : reprise du film, épisode à suivre
@@ -201,6 +207,11 @@ export function ActionBar({ media, onEdit, onMove, onDelete, onManualSearch }: A
                     <DropdownMenuItem onSelect={onMove}>
                         <FolderInput /> Déplacer les fichiers…
                     </DropdownMenuItem>
+                    {shareId ? (
+                        <DropdownMenuItem onSelect={() => setShareOpen(true)}>
+                            <Share2 /> Partager avec…
+                        </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                         onSelect={onDelete}
@@ -210,6 +221,13 @@ export function ActionBar({ media, onEdit, onMove, onDelete, onManualSearch }: A
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
+            {shareId ? (
+                <ShareWithDialog
+                    title={{ type: media.type, id: shareId, title: media.title, year: media.year }}
+                    open={shareOpen}
+                    onOpenChange={setShareOpen}
+                />
+            ) : null}
         </div>
     );
 }

@@ -108,10 +108,12 @@ export interface Invitation {
 
 const SHARES_KEY = ["shares"] as const;
 
-export function useShares() {
+/** `enabled: false` : ne rien demander au serveur pour l'instant (fenêtre encore fermée, par exemple). */
+export function useShares(enabled = true) {
     return useQuery<SharesOverview>({
         queryKey: SHARES_KEY,
         queryFn: () => apiFetch<SharesOverview>("/api/shares"),
+        enabled,
     });
 }
 
