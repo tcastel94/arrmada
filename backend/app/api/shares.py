@@ -37,3 +37,52 @@ async def put_public_url(payload: PublicUrlPayload) -> dict:
 async def test_public_url(db: AsyncSession = Depends(get_db)) -> dict:
     """Vérifie que l'adresse enregistrée mène au Jellyfin de la maison."""
     return await guest_shares.test_public_url(db)
+
+
+@router.get("")
+async def get_shares(db: AsyncSession = Depends(get_db)) -> dict:
+    """Adresse publique, état de Jellyfin, bibliothèques et invités."""
+    return await guest_shares.overview(db)
+
+
+@router.post("", status_code=201)
+async def create_share(data: dict, db: AsyncSession = Depends(get_db)) -> dict:
+    """Crée un invité. Le mot de passe n'est rendu qu'ici, une seule fois."""
+    try:
+        return await guest_shares.create(db, data or {})
+    except guest_shares.ShareError as exc:
+        raise _refuse(exc) from exc
+
+
+@router.patch("/{share_id}")
+async def update_share(share_id: int, data: dict, db: AsyncSession = Depends(get_db)) -> dict:
+    try:
+        share = await guest_shares.update(db, share_id, data or {})
+    except guest_shares.ShareError as exc:
+        raise _refuse(exc) from exc
+    if share is None:
+        raise HTTPException(status_code=404, detail="Invité inconnu")
+    return share
+
+
+@router.post("/{share_id}/password")
+async def reset_share_password(share_id: int, db: AsyncSession = Depends(get_db)) -> dict:
+    """Nouveau mot de passe (l'ancien ne marche plus), rendu une seule fois."""
+    try:
+        result = await guest_shares.reset_password(db, share_id)
+    except guest_shares.ShareError as exc:
+        raise _refuse(exc) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Invité inconnu")
+    return result
+
+
+@router.delete("/{share_id}")
+async def delete_share(share_id: int, db: AsyncSession = Depends(get_db)) -> dict:
+    try:
+        deleted = await guest_shares.delete(db, share_id)
+    except guest_shares.ShareError as exc:
+        raise _refuse(exc) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Invité inconnu")
+    return {"status": "ok"}
