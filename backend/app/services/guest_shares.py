@@ -482,3 +482,41 @@ async def delete(db: AsyncSession, share_id: int) -> bool:
     await db.delete(share)
     await db.commit()
     return True
+
+
+# ── Expiration ──────────────────────────────────────────────────
+
+
+async def enforce_expiry(db: AsyncSession) -> int:
+    """Coupe dans Jellyfin les invités dont la date de fin est passée.
+
+    Appelée toutes les 15 minutes (tasks/guest_shares_task.py). Rend le nombre
+    de comptes coupés à cette passe. Ne lève jamais : Jellyfin éteint ou compte
+    supprimé à la main, on réessaiera à la passe suivante. Sans invité expiré,
+    Jellyfin n'est même pas interrogé.
+    """
+    expired = [row for row in await _rows(db) if not row.disabled and is_expired(row)]
+    if not expired:
+        return 0
+    config = await jellyfin.get_config(db)
+    if config is None:
+        return 0
+    base, key = config
+    try:
+        jf_users = {str(u.get("Id")): u for u in await ju.list_users(base, key)}
+    except ju.JellyfinError as exc:
+        logger.warning("Partages : expiration reportée (%s)", exc.message)
+        return 0
+    cut = 0
+    for share in expired:
+        jf_user = jf_users.get(share.jellyfin_user_id)
+        if jf_user is None or (jf_user.get("Policy") or {}).get("IsDisabled"):
+            continue  # compte absent, ou déjà coupé : rien à écrire
+        try:
+            await ju.set_policy(base, key, share.jellyfin_user_id, {"IsDisabled": True})
+        except ju.JellyfinError as exc:
+            logger.warning("Partages : « %s » pas encore coupé (%s)", share.name, exc.message)
+            continue
+        cut += 1
+        logger.info("Partages : accès de « %s » arrivé à son terme, compte coupé", share.name)
+    return cut

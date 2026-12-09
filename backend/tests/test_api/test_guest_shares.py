@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +21,7 @@ from app.models.guest_share import GuestShare
 from app.services import guest_shares as gs
 from app.services import jellyfin_users as ju
 from app.services.devices import pairings
+from app.tasks import guest_shares_task
 from tests import fake_arr
 
 JF_URL = "http://jellyfin.test:8096"
@@ -66,6 +68,7 @@ def _reset_jf() -> None:
         down=False,
         proxies=[],
         policy_calls=0,
+        hits=0,
         seq=0,
     )
 
@@ -76,6 +79,7 @@ def _public_user(user: dict[str, Any]) -> dict[str, Any]:
 
 def _jf_handle(request: httpx.Request) -> httpx.Response:
     """Faux Jellyfin à état : comptes, droits, bibliothèques (API d'administration)."""
+    JF["hits"] += 1
     if JF["down"]:
         raise httpx.ConnectError("All connection attempts failed", request=request)
     path, method = request.url.path, request.method
@@ -619,3 +623,63 @@ async def test_extending_expiry_reactivates(client: AsyncClient, fake_jf: dict[s
     r = await client.patch(url, json={"expires_at": None}, headers=fake_jf)
     assert r.json()["state"] == "suspended"
     assert _jf_user("paul")["Policy"]["IsDisabled"] is True
+
+
+# ── Expiration automatique ──────────────────────────────────────
+
+
+async def test_expiry_task_disables_only_expired_guests(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf, name="Paul")
+    await _invite(client, fake_jf, name="Léa")
+    db = await _session()
+    # La date passe pendant que personne ne regarde : écrite en base, sans PATCH.
+    row = (
+        (await db.execute(select(GuestShare).where(GuestShare.jellyfin_username == "paul")))
+        .scalars()
+        .one()
+    )
+    row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db.commit()
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+
+    assert await gs.enforce_expiry(await _session()) == 1
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is True
+    assert _jf_user("lea")["Policy"]["IsDisabled"] is False
+    calls = JF["policy_calls"]
+    assert await gs.enforce_expiry(await _session()) == 0  # déjà coupé : rien à écrire
+    assert JF["policy_calls"] == calls
+    states = {i["username"]: i["state"] for i in await _items(client, fake_jf)}
+    assert states == {"paul": "expired", "lea": "active"}
+
+
+async def test_expiry_task_survives_jellyfin_down_and_missing_account(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf, name="Paul", expires_at=PAST)
+    await _invite(client, fake_jf, name="Léa", expires_at=PAST)
+    _jf_user("lea")["Policy"]["IsDisabled"] = False  # réactivée à la main dans Jellyfin
+    del JF["users"]["u-1"]  # et Paul supprimé à la main
+    assert await gs.enforce_expiry(await _session()) == 1  # Léa recoupée, Paul ignoré
+    JF["down"] = True
+    assert await gs.enforce_expiry(await _session()) == 0  # pas d'exception
+
+
+async def test_expiry_task_makes_no_call_without_expired_guest(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    hits = JF["hits"]
+    assert await gs.enforce_expiry(await _session()) == 0
+    assert JF["hits"] == hits  # Jellyfin n'est même pas interrogé
+
+
+def test_expiry_job_is_registered() -> None:
+    scheduler = AsyncIOScheduler()
+    guest_shares_task.register(scheduler)
+    job = scheduler.get_job("guest_shares_expiry")
+    assert job is not None and job.trigger.interval == timedelta(minutes=15)
