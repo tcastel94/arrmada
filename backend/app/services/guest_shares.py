@@ -10,6 +10,7 @@ le service exposé. On ne donne jamais à un invité un accès au bastion.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -397,16 +398,35 @@ def _state(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> str
     return "locked" if policy.get("IsDisabled") else "active"
 
 
-def _public(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+def _tagged_keys(share: GuestShare, items: list[dict[str, Any]] | None) -> set[tuple[str, str]]:
+    """Les titres (type, identifiant TMDB/TVDB) que l'invité voit réellement :
+    ceux dont une fiche Jellyfin porte son étiquette."""
+    tag = share_tag(share)
+    return {(i["type"], i["provider_id"]) for i in items or [] if tag in i["tags"]}
+
+
+def _public(
+    share: GuestShare,
+    jf_users: dict[str, dict[str, Any]] | None,
+    items: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """L'invité tel que l'affiche la page. `items` est l'index des films et
+    séries de Jellyfin ; sans lui (pas lu, ou Jellyfin muet), la disponibilité
+    de chaque titre est inconnue (`None`)."""
     jf_user = (jf_users or {}).get(share.jellyfin_user_id) or {}
+    scope = share_scope(share)
+    known = scope == "titles" and items is not None
+    visible = _tagged_keys(share, items) if known else set()
     return {
         "id": share.id,
         "name": share.name,
         "username": share.jellyfin_username,
         "libraries": list(share.libraries or []),
-        "scope": share_scope(share),
-        # `available` : le titre est-il réellement visible de l'invité ? Inconnu ici.
-        "titles": [{**t, "available": None} for t in share.titles or []],
+        "scope": scope,
+        "titles": [
+            {**t, "available": (t["type"], str(t["id"])) in visible if known else None}
+            for t in share.titles or []
+        ],
         "blocked_reason": share.blocked_reason,
         "max_bitrate": share.max_bitrate,
         "max_sessions": share.max_sessions,
@@ -416,6 +436,15 @@ def _public(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> di
         "last_activity": jf_user.get("LastActivityDate"),
         "created_at": _iso(share.created_at),
     }
+
+
+async def _index(base: str, key: str) -> list[dict[str, Any]] | None:
+    """Index des films et séries de Jellyfin ; `None` s'il est illisible."""
+    try:
+        return await ju.list_media_items(base, key)
+    except ju.JellyfinError as exc:
+        logger.warning("Partages : index des titres de Jellyfin illisible (%s)", exc.message)
+        return None
 
 
 async def _rows(db: AsyncSession) -> list[GuestShare]:
@@ -435,6 +464,8 @@ async def overview(db: AsyncSession) -> dict[str, Any]:
     }
     libraries: list[dict[str, str]] = []
     jf_users: dict[str, dict[str, Any]] | None = None
+    items: list[dict[str, Any]] | None = None
+    rows = await _rows(db)
     config = await jellyfin.get_config(db)
     if config is None:
         status["error"] = "Jellyfin n'est pas configuré : ajoute-le dans Réglages › Services."
@@ -448,6 +479,9 @@ async def overview(db: AsyncSession) -> dict[str, Any]:
             status["reachable"] = True
             proxies = await ju.known_proxies(base, key)
             status["known_proxies"] = None if proxies is None else bool(proxies)
+            # L'index complet n'est lu que s'il sert : un invité en mode « titres ».
+            if any(share_scope(row) == "titles" for row in rows):
+                items = await _index(base, key)
         except ju.JellyfinError as exc:
             status["error"] = exc.message
             libraries, jf_users = [], None
@@ -457,8 +491,125 @@ async def overview(db: AsyncSession) -> dict[str, Any]:
         "libraries": libraries,
         "max_guests": MAX_GUESTS,
         "defaults": {"max_bitrate": DEFAULT_BITRATE, "max_sessions": DEFAULT_SESSIONS},
-        "items": [_public(row, jf_users) for row in await _rows(db)],
+        "items": [_public(row, jf_users, items) for row in rows],
     }
+
+
+# ── Mise en conformité des étiquettes (partage titre par titre) ──
+
+_LEAK_REASON = (
+    "Jellyfin montre à cet invité plus de titres que sa sélection : "
+    "son compte est coupé par sécurité."
+)
+
+
+async def _retag(
+    share: GuestShare, base: str, key: str, items: list[dict[str, Any]]
+) -> tuple[bool, int]:
+    """Pose l'étiquette de l'invité sur sa sélection, la retire du reste.
+
+    Comme un `rsync` : on compare l'état voulu à l'état réel et on n'écrit que
+    les différences ; rejouable sans risque. Un échec sur une fiche n'arrête
+    pas les autres. Rend (tout appliqué ?, nombre de fiches étiquetées).
+    `items` est tenu à jour au passage, pour servir à l'invité suivant.
+    """
+    tag = share_tag(share)
+    wanted = (
+        {(t["type"], str(t["id"])) for t in share.titles or []}
+        if share_scope(share) == "titles"
+        else set()
+    )
+    complete, tagged = True, 0
+    for item in items:
+        has = tag in item["tags"]
+        want = (item["type"], item["provider_id"]) in wanted
+        if has != want:
+            try:
+                # `False` : la fiche a disparu entre-temps, donc plus d'étiquette.
+                still_there = await ju.set_item_tag(base, key, item["id"], tag, want)
+            except ju.JellyfinError as exc:
+                complete = False
+                logger.warning("Partages : étiquette de « %s » non appliquée (%s)",
+                               share.name, exc.message)  # fmt: skip
+            else:
+                has = want and still_there
+                item["tags"] = [t for t in item["tags"] if t != tag] + ([tag] if has else [])
+        tagged += has
+    return complete, tagged
+
+
+async def _measure(share: GuestShare, base: str, key: str, tagged: int) -> None:
+    """Contrôle après coup : l'invité voit-il plus que sa sélection ?
+
+    On ne fait pas confiance à la règle, on teste le résultat (comme on teste
+    un port depuis l'extérieur plutôt que de relire la règle du pare-feu).
+    S'il voit plus de fiches qu'il n'y en a d'étiquetées, la restriction ne
+    tient pas sur ce Jellyfin : compte coupé, jusqu'à ce que la mesure
+    redevienne bonne. Mesure impossible : on ne conclut rien.
+    """
+    user_id = share.jellyfin_user_id
+    try:
+        visible = await ju.visible_media_count(base, key, user_id)
+    except ju.JellyfinError as exc:
+        logger.warning("Partages : visibilité de « %s » non mesurée (%s)", share.name, exc.message)
+        return
+    leaking = visible > tagged
+    if leaking == bool(share.blocked_reason):
+        return  # rien de neuf
+    share.blocked_reason = _LEAK_REASON if leaking else None
+    if leaking:
+        logger.error(
+            "Partages : « %s » voit %d titres pour %d partagés : compte coupé par sécurité",
+            share.name, visible, tagged,
+        )  # fmt: skip
+    else:
+        logger.info("Partages : la restriction de « %s » tient à nouveau, compte rouvert",
+                    share.name)  # fmt: skip
+    try:
+        cut = guest_policy(share, set())["IsDisabled"]
+        await ju.set_policy(base, key, user_id, {"IsDisabled": cut})
+    except ju.JellyfinError as exc:
+        # La raison est notée : la passe suivante constatera l'écart et réessaiera.
+        logger.warning("Partages : compte de « %s » pas encore mis à jour (%s)",
+                       share.name, exc.message)  # fmt: skip
+
+
+async def sync_share(
+    share: GuestShare,
+    base: str,
+    key: str,
+    known_library_ids: set[str],
+    items: list[dict[str, Any]] | None,
+    *,
+    apply_policy: bool = True,
+) -> bool:
+    """Met Jellyfin en conformité avec l'invité ; vrai si tout est appliqué.
+
+    Ordre voulu, pour ne jamais élargir un accès : (1) les droits, (2) les
+    étiquettes, (3) la mesure. Seule l'étape 1 peut lever (`JellyfinError`) :
+    sans elle, rien ne doit être enregistré. `items` est l'index des films et
+    séries (`None` s'il n'a pas pu être lu : les étiquettes attendront la
+    passe suivante). `share.blocked_reason` peut changer : à l'appelant
+    d'enregistrer.
+    """
+    titles_mode = share_scope(share) == "titles"
+    if not titles_mode:
+        share.blocked_reason = None  # le blocage ne concerne que le mode « titres »
+    if apply_policy:
+        await ju.set_policy(
+            base, key, share.jellyfin_user_id, guest_policy(share, known_library_ids)
+        )
+    if items is None:
+        return False
+    complete, tagged = await _retag(share, base, key, items)
+    if titles_mode:
+        await _measure(share, base, key, tagged)
+    return complete
+
+
+def _uses_tags(share: GuestShare) -> bool:
+    """Cet invité peut-il avoir des étiquettes dans Jellyfin ?"""
+    return share_scope(share) == "titles" or bool(share.titles)
 
 
 # ── Écriture ────────────────────────────────────────────────────
@@ -502,7 +653,8 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         created_at=datetime.now(UTC),
     )
     try:
-        await ju.set_policy(base, key, user_id, guest_policy(share, known))
+        items = await _index(base, key) if _uses_tags(share) else []
+        synced = await sync_share(share, base, key, known, items)
         db.add(share)
         await db.commit()
         await db.refresh(share)
@@ -522,14 +674,20 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         raise
     logger.info("Partages : invité « %s » créé (compte Jellyfin %s)", share.name, username)
     return {
-        "share": _public(share, {user_id: {}}),
+        "share": {**_public(share, {user_id: {}}, items), "sync": "ok" if synced else "pending"},
         "password": password,
         "invitation": invitation_text(url, username, password),
     }
 
 
 async def update(db: AsyncSession, share_id: int, data: dict[str, Any]) -> dict[str, Any] | None:
-    """Modifie l'invité et réapplique la règle des droits dans Jellyfin."""
+    """Modifie l'invité, réapplique ses droits et ses étiquettes dans Jellyfin.
+
+    Les droits d'abord : si Jellyfin les refuse (compte disparu, panne), rien
+    n'est enregistré. Les étiquettes ensuite : si elles ne passent pas toutes,
+    la modification est enregistrée quand même (c'est l'état voulu) et la
+    réponse porte `sync: "pending"` ; la tâche planifiée finira le travail.
+    """
     share = await db.get(GuestShare, share_id)
     if share is None:
         return None
@@ -538,10 +696,12 @@ async def update(db: AsyncSession, share_id: int, data: dict[str, Any]) -> dict[
         known = {lib["id"] for lib in await ju.list_libraries(base, key)}
         values = _clean(data, known)
         _resolve_scope(values, share_scope(share), list(share.libraries or []))
+        had_tags = _uses_tags(share)
         for field, value in values.items():
             setattr(share, field, value)
-        # Jellyfin d'abord : si le compte n'existe plus, rien n'est enregistré.
-        await ju.set_policy(base, key, share.jellyfin_user_id, guest_policy(share, known))
+        # L'index n'est lu que si des étiquettes sont en jeu (avant ou après).
+        items = await _index(base, key) if had_tags or _uses_tags(share) else []
+        synced = await sync_share(share, base, key, known, items)
     except (ShareError, ju.JellyfinError) as exc:
         await db.rollback()
         if isinstance(exc, ju.JellyfinError):
@@ -549,7 +709,10 @@ async def update(db: AsyncSession, share_id: int, data: dict[str, Any]) -> dict[
         raise
     await db.commit()
     await db.refresh(share)
-    return _public(share, {share.jellyfin_user_id: {}})
+    return {
+        **_public(share, {share.jellyfin_user_id: {}}, items),
+        "sync": "ok" if synced else "pending",
+    }
 
 
 async def reset_password(db: AsyncSession, share_id: int) -> dict[str, Any] | None:
@@ -585,6 +748,14 @@ async def delete(db: AsyncSession, share_id: int) -> bool:
         await ju.delete_user(base, key, share.jellyfin_user_id)
     except ju.JellyfinError as exc:
         raise _from_jellyfin(exc) from exc
+    if _uses_tags(share):
+        # Ménage, sans obligation de résultat : une étiquette orpheline n'ouvre
+        # rien à personne (le compte qui la réclamait n'existe plus).
+        tag = share_tag(share)
+        for item in await _index(base, key) or []:
+            if tag in item["tags"]:
+                with contextlib.suppress(ju.JellyfinError):
+                    await ju.set_item_tag(base, key, item["id"], tag, False)
     await db.delete(share)
     await db.commit()
     return True
@@ -626,3 +797,63 @@ async def enforce_expiry(db: AsyncSession) -> int:
         cut += 1
         logger.info("Partages : accès de « %s » arrivé à son terme, compte coupé", share.name)
     return cut
+
+
+# ── Rattrapage périodique ───────────────────────────────────────
+
+
+async def maintain(db: AsyncSession) -> dict[str, int]:
+    """La passe des 15 minutes : expirations, puis étiquettes des invités en
+    mode « titres ».
+
+    C'est elle qui rattrape un film remplacé par une meilleure version (fiche
+    Jellyfin neuve, sans étiquette), un titre choisi qui vient d'arriver, une
+    étiquette effacée par une actualisation, ou une écriture qui avait échoué.
+    Rend {"expired": comptes coupés, "synced": invités en ordre, "pending":
+    invités à revoir}. Ne lève jamais. Sans invité en mode « titres »,
+    Jellyfin n'est pas interrogé pour cette partie ; l'index n'est lu qu'une
+    fois pour tous les invités.
+    """
+    result = {"expired": await enforce_expiry(db), "synced": 0, "pending": 0}
+    rows = [row for row in await _rows(db) if share_scope(row) == "titles"]
+    if not rows:
+        return result
+    config = await jellyfin.get_config(db)
+    if config is None:
+        return {**result, "pending": len(rows)}
+    base, key = config
+    try:
+        known = {lib["id"] for lib in await ju.list_libraries(base, key)}
+        jf_users = {str(u.get("Id")): u for u in await ju.list_users(base, key)}
+        items = await ju.list_media_items(base, key)
+    except ju.JellyfinError as exc:
+        logger.warning("Partages : mise en conformité reportée (%s)", exc.message)
+        return {**result, "pending": len(rows)}
+    for share in rows:
+        jf_user = jf_users.get(share.jellyfin_user_id)
+        if jf_user is None:
+            result["pending"] += 1  # compte supprimé à la main : la page le signale
+            continue
+        current = jf_user.get("Policy") or {}
+        expected = guest_policy(share, known)
+        # Les droits ne sont réécrits que s'ils ont dérivé. Les réécrire à chaque
+        # passe rouvrirait un compte que Jellyfin a bloqué après 5 mots de passe faux.
+        drifted = list(current.get("AllowedTags") or []) != expected["AllowedTags"] or (
+            expected["IsDisabled"] and not current.get("IsDisabled")
+        )
+        if drifted and current.get("IsDisabled"):
+            expected["IsDisabled"] = True  # on resserre, on ne rouvre pas
+        try:
+            if drifted:
+                await ju.set_policy(base, key, share.jellyfin_user_id, expected)
+            complete = await sync_share(share, base, key, known, items, apply_policy=False)
+        except ju.JellyfinError as exc:
+            logger.warning("Partages : « %s » pas encore en ordre (%s)", share.name, exc.message)
+            complete = False
+        result["synced" if complete else "pending"] += 1
+    try:
+        await db.commit()  # blocages posés ou levés pendant la passe
+    except Exception as exc:
+        await db.rollback()
+        logger.warning("Partages : état des invités non enregistré (%s)", exc)
+    return result

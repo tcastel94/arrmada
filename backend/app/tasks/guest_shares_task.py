@@ -1,4 +1,6 @@
-"""Coupure des invités dont l'accès est arrivé à son terme (ADR-024)."""
+"""Passe périodique des partages (ADR-024) : coupe les invités dont l'accès
+est arrivé à son terme et remet en ordre les étiquettes du partage titre par
+titre (film remplacé, titre fraîchement téléchargé, écriture ratée)."""
 
 from __future__ import annotations
 
@@ -16,9 +18,9 @@ logger = get_logger(__name__)
 async def _tick() -> None:
     try:
         async with async_session_factory() as session:
-            await guest_shares.enforce_expiry(session)
+            await guest_shares.maintain(session)
     except Exception as exc:  # une passe ratée ne doit jamais tuer la minuterie
-        logger.warning("Partages : passe d'expiration en échec (%s)", exc)
+        logger.warning("Partages : passe périodique en échec (%s)", exc)
 
 
 def register(scheduler: AsyncIOScheduler) -> None:
@@ -29,7 +31,7 @@ def register(scheduler: AsyncIOScheduler) -> None:
         minutes=15,
         next_run_time=datetime.now(UTC) + timedelta(minutes=2),
         id="guest_shares_expiry",
-        name="Coupure des invités dont l'accès est terminé",
+        name="Partages : fins d'accès et sélections de titres",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
