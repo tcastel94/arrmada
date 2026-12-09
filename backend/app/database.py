@@ -107,6 +107,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("guest_shares", "scope", "VARCHAR(20)"),
     ("guest_shares", "titles", "JSON"),
     ("guest_shares", "blocked_reason", "VARCHAR(300)"),
+    ("guest_shares", "lists", "JSON"),  # listes de titres réutilisables
 )
 
 

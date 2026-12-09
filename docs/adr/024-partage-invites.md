@@ -166,8 +166,21 @@ effet que la fenêtre des réglages, par la même route `PATCH`, sans code
 serveur en plus. Seuls les invités en mode `titles` y sont cochables : cocher
 un invité `all` ou `libraries` changerait son périmètre par effet de bord.
 
-Limites : 500 titres par invité ; pas de choix par saison ou épisode ; pas
-de listes réutilisables entre invités.
+**Listes de titres réutilisables** (table `title_lists`, colonne
+`guest_shares.lists`). Une liste est « vivante » (choix du propriétaire) :
+les invités y sont abonnés, elle n'est pas copiée chez eux. Analogie infra :
+un groupe, là où les titres propres sont les droits d'un utilisateur. Ce
+qu'un invité en mode `titles` doit voir est l'**union** de ses titres propres
+et des titres de ses listes (`wanted_keys`) ; l'étiquette reste **par
+invité** : rien ne change côté Jellyfin ni dans la mesure. Modifier ou
+supprimer une liste réétiquette aussitôt ses abonnés, sans réécrire leurs
+droits ; un échec est rattrapé par la passe des 15 minutes. L'abonnement est
+gardé quand l'invité change de périmètre, comme ses titres. 20 listes au
+plus, 500 titres par liste. Écartée : la liste « modèle », copiée dans la
+sélection de l'invité (plus simple, mais modifier la liste ne changerait
+rien pour personne).
+
+Limites : 500 titres propres par invité ; pas de choix par saison ou épisode.
 
 ## Ce qui a été vérifié sur Jellyfin, et ce qui ne l'a pas été
 
@@ -186,16 +199,24 @@ de listes réutilisables entre invités.
     connus*, le plafond est ignoré sans erreur. La page l'affiche en
     avertissement quand aucun proxy n'est déclaré.
 
-  - pour le partage titre par titre : le filtrage par `AllowedTags` a été
-    lu dans le code de la branche master, pas observé sur une 10.10 ; la
-    lecture et l'écriture d'une fiche (`GET` puis `POST /Items/{id}`) avec
-    une clé API, et le comptage au nom de l'invité
-    (`GET /Items?userId=…&limit=0`), sont supposés. C'est la raison d'être
-    de la mesure : si le filtrage ne marche pas, le compte est coupé au lieu
-    de tout montrer. Reste un cas non couvert : si Jellyfin refuse le
-    comptage pour un compte **désactivé**, un invité bloqué par sécurité ne
-    se rouvrira pas tout seul (il faut le repasser sur un autre périmètre).
-
+  - pour le partage titre par titre, **vérifié depuis dans le code source
+    des versions 10.10.7 et 10.11.0** (après un premier essai réel où
+    l'invité ne voyait rien) :
+    - `GET /Items/{id}` ne rend une fiche qu'au nom d'un utilisateur : avec
+      une clé API seule il répond 404. ArrMada lit donc les fiches au nom
+      d'un compte administrateur actif (`userId`), retenu en mémoire ;
+    - `AllowedTags` existe en 10.10 et filtre bien les listes (films et
+      séries par leur étiquette, épisodes par celle de leur saison) ;
+    - poser une étiquette sur une série la recopie sur ses saisons et
+      épisodes existants ;
+    - le comptage au nom de l'invité (`GET /Items?userId=…&limit=0`) est
+      accepté avec une clé API.
+  - reste non observé : une **saison ajoutée après** le partage d'une série
+    reçoit-elle l'étiquette ? Sinon ses épisodes resteront invisibles de
+    l'invité, et la passe périodique ne le voit pas (la série, elle, est
+    déjà étiquetée) ; et si Jellyfin refuse le comptage pour un compte
+    **désactivé**, un invité bloqué par sécurité ne se rouvrira pas tout
+    seul (il faut le repasser sur un autre périmètre) ;
   - l'écriture d'une étiquette renvoie à Jellyfin la fiche entière telle que
     lue. À contrôler sur un film et une série après une première pose : les
     acteurs, le titre de tri, l'ordre d'affichage sont-ils intacts ? Avec les
@@ -238,5 +259,7 @@ blocage est levé.
 
 ## Plus tard
 
-- Listes de titres réutilisables entre invités, choix par saison.
+- Choix par saison ou par épisode.
+- Abonner un invité à une liste depuis la fiche d'un film (« Partager
+  avec… » ne gère que les titres propres).
 - Suivi de ce que regardent les invités dans l'activité d'ArrMada.

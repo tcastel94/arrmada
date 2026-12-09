@@ -97,6 +97,7 @@ def _reset_jf() -> None:
         fail_item_posts=set(),  # éléments dont l'écriture répond 500
         leak=False,  # vrai : ce Jellyfin ignore AllowedTags (l'invité voit tout)
         count_error=False,  # vrai : la mesure de visibilité répond 500
+        item_readers=[],  # au nom de qui les fiches ont été lues
     )
 
 
@@ -172,6 +173,12 @@ def _jf_handle(request: httpx.Request) -> httpx.Response:
         if item_id not in items:
             return httpx.Response(404)
         if method == "GET":
+            # Comme le vrai Jellyfin (10.10 et 10.11) : une fiche ne se lit qu'au
+            # nom d'un utilisateur. Avec une clé API seule, il répond 404.
+            reader = users.get(request.url.params.get("userId", ""))
+            if reader is None:
+                return httpx.Response(404)
+            JF["item_readers"].append(reader["Name"])
             return httpx.Response(200, json=items[item_id])
         if method == "POST":
             if item_id in JF["fail_item_posts"]:
@@ -204,6 +211,7 @@ async def fake_jf(
 ) -> AsyncGenerator[dict[str, str], None]:
     """Faux Jellyfin déclaré comme service ; renvoie les en-têtes admin."""
     _reset_jf()
+    ju.forget_readers()
     gs.set_public_url(None)
     original = fake_arr.handle
 
@@ -1367,3 +1375,169 @@ async def test_client_index_accepts_lowercase_provider_keys(fake_jf: dict[str, s
     JF["items"]["mov-x"] = _item("mov-x", "Movie", "Sans identifiant", "Imdb", "tt1", [])
     items = {i["id"]: i for i in await ju.list_media_items(JF_URL, "j-key")}
     assert items["mov-up"]["provider_id"] == "14160" and items["mov-x"]["provider_id"] == ""
+
+
+# ── Listes de titres réutilisables entre invités ────────────────
+
+UP = {"type": "movie", "id": 14160, "title": "Là-haut", "year": 2009}
+
+
+async def _new_list(client: AsyncClient, h: dict[str, str], name: str, *titles: dict) -> int:
+    r = await client.post(
+        "/api/shares/lists", json={"name": name, "titles": list(titles)}, headers=h
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _overview(client: AsyncClient, h: dict[str, str]) -> dict[str, Any]:
+    return (await client.get("/api/shares", headers=h)).json()
+
+
+async def test_list_crud_and_overview(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    lid = await _new_list(client, fake_jf, " Dessins animés ", UP)
+    sid = (await _invite(client, fake_jf, scope="titles"))["share"]["id"]
+    assert (await _patch(client, fake_jf, sid, lists=[lid])).json()["lists"] == [lid]
+    data = await _overview(client, fake_jf)
+    assert data["lists"] == [{"id": lid, "name": "Dessins animés", "titles": [UP], "guests": 1}]
+    assert data["items"][0]["lists"] == [lid]
+    r = await client.patch(f"/api/shares/lists/{lid}", json={"name": "Enfants"}, headers=fake_jf)
+    assert r.status_code == 200 and r.json()["name"] == "Enfants" and r.json()["titles"] == [UP]
+    assert (
+        await client.patch("/api/shares/lists/999", json={}, headers=fake_jf)
+    ).status_code == 404
+    assert (await client.delete("/api/shares/lists/999", headers=fake_jf)).status_code == 404
+
+
+async def test_list_validation(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    lid = await _new_list(client, fake_jf, "Enfants")
+    for bad in (
+        {"name": "  "},
+        {"name": "x" * 41},
+        {"name": "enfants"},  # existe déjà (casse ignorée)
+        {"name": "Autre", "titles": [{**UP, "type": "episode"}]},
+        {"name": "Autre", "titles": [UP, UP]},
+    ):
+        r = await client.post("/api/shares/lists", json=bad, headers=fake_jf)
+        assert r.status_code == 422, bad
+    # Renommer une liste avec son propre nom n'est pas un doublon.
+    r = await client.patch(f"/api/shares/lists/{lid}", json={"name": "ENFANTS"}, headers=fake_jf)
+    assert r.status_code == 200
+    sid = (await _invite(client, fake_jf, scope="titles"))["share"]["id"]
+    for bad_lists in ([999], "1", [lid, lid], ["x"], [True]):
+        assert (await _patch(client, fake_jf, sid, lists=bad_lists)).status_code == 422, bad_lists
+    for _ in range(19):
+        await _new_list(client, fake_jf, f"Liste {_}")
+    r = await client.post("/api/shares/lists", json={"name": "De trop"}, headers=fake_jf)
+    assert r.status_code == 409
+
+
+async def test_guest_sees_own_titles_plus_its_lists(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    lid = await _new_list(client, fake_jf, "Enfants", UP, EXPANSE)
+    r = await _patch(client, fake_jf, sid, titles=[DUNE], lists=[lid])
+    assert r.status_code == 200 and r.json()["sync"] == "ok"
+    assert _tagged() == {"mov-dune", "mov-up", "ser-expanse"}
+    assert r.json()["state"] == "active"  # les titres des listes ne sont pas une fuite
+    assert _bare(r.json()["titles"]) == [DUNE]  # ses titres propres restent distincts des listes
+    await _patch(client, fake_jf, sid, lists=[])
+    assert _tagged() == {"mov-dune"}
+
+
+async def test_editing_a_list_updates_every_subscriber(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    lid = await _new_list(client, fake_jf, "Enfants", UP)
+    for name in ("Paul", "Léa"):
+        sid = (await _invite(client, fake_jf, name=name, scope="titles"))["share"]["id"]
+        await _patch(client, fake_jf, sid, lists=[lid])
+    await _invite(client, fake_jf, name="Tom", scope="titles")  # pas abonné
+    assert _tagged("arrmada-invite-u-1") == _tagged("arrmada-invite-u-2") == {"mov-up"}
+    policies = JF["policy_calls"]
+    r = await client.patch(f"/api/shares/lists/{lid}", json={"titles": [DUNE]}, headers=fake_jf)
+    assert r.status_code == 200 and r.json()["sync"] == "ok"
+    assert _tagged("arrmada-invite-u-1") == _tagged("arrmada-invite-u-2") == {"mov-dune"}
+    assert _tagged("arrmada-invite-u-3") == set()
+    assert JF["policy_calls"] == policies  # les droits ne bougent pas : seules les étiquettes
+    assert _tags("mov-dune")[0] == "famille"
+
+
+async def test_list_edit_partial_failure_is_caught_up(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    lid = await _new_list(client, fake_jf, "Enfants")
+    await _patch(client, fake_jf, sid, lists=[lid])
+    JF["fail_item_posts"] = {"mov-up"}
+    r = await client.patch(f"/api/shares/lists/{lid}", json={"titles": [UP]}, headers=fake_jf)
+    assert r.status_code == 200 and r.json()["sync"] == "pending" and r.json()["titles"] == [UP]
+    JF["fail_item_posts"] = set()
+    assert await _maintain() == {"expired": 0, "synced": 1, "pending": 0}
+    assert _tagged() == {"mov-up"}
+
+
+async def test_deleting_a_list_unsubscribes_and_untags(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    lid = await _new_list(client, fake_jf, "Enfants", UP)
+    await _patch(client, fake_jf, sid, titles=[DUNE], lists=[lid])
+    assert (await client.delete(f"/api/shares/lists/{lid}", headers=fake_jf)).status_code == 200
+    data = await _overview(client, fake_jf)
+    assert data["lists"] == [] and data["items"][0]["lists"] == []
+    assert _tagged() == {"mov-dune"}
+
+
+async def test_lists_are_ignored_outside_titles_scope(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    lid = await _new_list(client, fake_jf, "Enfants", UP)
+    await _patch(client, fake_jf, sid, lists=[lid])
+    r = await _patch(client, fake_jf, sid, scope="all")
+    assert _tagged() == set() and r.json()["lists"] == [lid]  # abonnement gardé pour y revenir
+    await client.patch(f"/api/shares/lists/{lid}", json={"titles": [UP, DUNE]}, headers=fake_jf)
+    assert _tagged() == set()
+    await _patch(client, fake_jf, sid, scope="titles")
+    assert _tagged() == {"mov-up", "mov-dune"}
+
+
+async def test_list_routes_refuse_tv_tokens(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    tv = await _tv(client, fake_jf)
+    assert (
+        await client.post("/api/shares/lists", json={"name": "x"}, headers=tv)
+    ).status_code == 403
+
+
+# ── Constaté sur un vrai Jellyfin : une fiche ne se lit qu'au nom d'un utilisateur ──
+
+
+async def test_items_are_read_on_behalf_of_an_administrator(fake_jf: dict[str, str]) -> None:
+    assert await ju.set_item_tag(JF_URL, "j-key", "mov-dune", "t", True) is True
+    assert _tags("mov-dune") == ["famille", "t"]
+    assert set(JF["item_readers"]) == {"admin"}  # jamais au nom d'un invité
+    hits = JF["hits"]
+    await ju.set_item_tag(JF_URL, "j-key", "mov-up", "t", True)
+    assert JF["hits"] == hits + 2  # lecture + écriture : l'administrateur n'est cherché qu'une fois
+
+
+async def test_reader_is_found_again_when_the_administrator_changes(
+    fake_jf: dict[str, str],
+) -> None:
+    await ju.set_item_tag(JF_URL, "j-key", "mov-dune", "t", True)
+    # L'administrateur retenu est supprimé, un autre le remplace.
+    JF["users"]["u-boss"] = {**JF["users"].pop("u-admin"), "Id": "u-boss", "Name": "boss"}
+    assert await ju.set_item_tag(JF_URL, "j-key", "mov-up", "t", True) is True
+    assert _tags("mov-up") == ["t"] and JF["item_readers"][-1] == "boss"
+
+
+async def test_no_usable_administrator_is_an_explicit_error(fake_jf: dict[str, str]) -> None:
+    JF["users"]["u-admin"]["Policy"]["IsDisabled"] = True
+    with pytest.raises(ju.JellyfinError) as exc:
+        await ju.set_item_tag(JF_URL, "j-key", "mov-dune", "t", True)
+    assert "administrateur" in exc.value.message

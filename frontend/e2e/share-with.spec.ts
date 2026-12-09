@@ -20,7 +20,7 @@ const MOVIE = {
 
 function guest(id: number, name: string, over: Record<string, unknown> = {}) {
     return {
-        id, name, username: name.toLowerCase(), libraries: [], scope: "titles", titles: [], blocked_reason: null,
+        id, name, username: name.toLowerCase(), libraries: [], scope: "titles", titles: [], lists: [], blocked_reason: null,
         max_bitrate: 8_000_000, max_sessions: 2, expires_at: null, disabled: false, state: "active", last_activity: null,
         created_at: "2026-12-09T10:00:00+00:00", ...over,
     }; // prettier-ignore
@@ -36,7 +36,7 @@ function shares(items: unknown[]) {
     return {
         public_url: "https://films.exemple.fr",
         jellyfin: { configured: true, reachable: true, version: "10.10.3", error: null, known_proxies: true },
-        libraries: [], max_guests: 10, defaults: { max_bitrate: 8_000_000, max_sessions: 2 }, items,
+        libraries: [], max_guests: 10, defaults: { max_bitrate: 8_000_000, max_sessions: 2 }, items, lists: [], max_lists: 20,
     }; // prettier-ignore
 }
 

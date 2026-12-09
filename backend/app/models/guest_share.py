@@ -46,5 +46,26 @@ class GuestShare(Base):
     # montrait plus de titres que sa sélection.
     blocked_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
+    # Listes de titres auxquelles l'invité est abonné (identifiants de
+    # `title_lists`). Il voit ses titres propres PLUS ceux de ses listes.
+    lists: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
     def __repr__(self) -> str:
         return f"<GuestShare {self.id} {self.jellyfin_username}>"
+
+
+class TitleList(Base):
+    """Liste de titres réutilisable (« Dessins animés ») : modifiée une fois,
+    elle vaut pour tous les invités abonnés. Analogie infra : un groupe, là où
+    `GuestShare.titles` sont les droits propres d'un utilisateur."""
+
+    __tablename__ = "title_lists"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(40))
+    # Même format que `GuestShare.titles`
+    titles: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    def __repr__(self) -> str:
+        return f"<TitleList {self.id} {self.name}>"

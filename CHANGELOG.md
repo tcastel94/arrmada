@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **« Partager avec… » sur la fiche d'un film ou d'une série** (menu « ⋯ ») : coche les invités qui peuvent regarder ce titre, sans passer par les réglages. Seuls les invités limités à une sélection de titres sont cochables ; les autres sont affichés avec la raison. 3 tests navigateur
 
+- **Listes de titres réutilisables** (Réglages › Partages › Listes de titres) : une liste (« Dessins animés », « Films de Noël ») se partage à plusieurs invités. Tu la modifies une fois, tous les abonnés suivent. Un invité voit ses titres propres plus ceux de ses listes ; on l'abonne depuis « Choisir les titres » sur sa ligne. 20 listes au plus. Serveur : `POST /api/shares/lists`, `PATCH/DELETE /api/shares/lists/{id}`, champ `lists` sur un invité. 8 tests serveur, 4 tests navigateur
+
+#### Fixed
+- **Un titre partagé à un invité n'apparaissait pas chez lui** : Jellyfin ne rend une fiche qu'au nom d'un utilisateur, pas avec une clé API seule ; ArrMada ne parvenait donc à étiqueter aucun film. Les fiches sont maintenant lues au nom d'un compte administrateur
+
 #### Changed
 - ArrMada écrit des étiquettes `arrmada-invite-…` sur les fiches Jellyfin des titres partagés à l'unité (tes propres étiquettes ne sont pas touchées)
 

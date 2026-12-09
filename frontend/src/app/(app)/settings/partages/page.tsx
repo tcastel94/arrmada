@@ -13,7 +13,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Copy, Info, KeyRound, ListChecks, Loader2, Pause, Pencil, Play, Plus, Search, Share2, Trash2, TriangleAlert, X } from "lucide-react";
+import { CheckCircle2, Copy, Info, KeyRound, ListChecks, ListPlus, Loader2, Pause, Pencil, Play, Plus, Search, Share2, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,19 +26,24 @@ import { FormField } from "@/components/settings/form-field";
 import { copyText } from "@/components/media-detail/labels";
 import {
     useCreateShare,
+    useCreateTitleList,
     useDeleteShare,
+    useDeleteTitleList,
     useResetSharePassword,
     useSetPublicUrl,
     useShares,
     useTestPublicUrl,
     useUpdateShare,
+    useUpdateTitleList,
     type GuestShare,
     type GuestShareInput,
     type Invitation,
     type ShareLibrary,
     type ShareScope,
     type ShareState,
+    type ShareTitle,
     type ShareTitleStatus,
+    type TitleList,
     type SharesOverview,
 } from "@/hooks/use-shares";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -96,8 +101,23 @@ function countTitles(n: number): string {
  * Ce que l'invité peut voir, en clair : « Toute la médiathèque », « Films, Séries »
  * ou « Sélection : 3 titres ». Une bibliothèque disparue de Jellyfin n'est plus listée.
  */
-function scopeLabel(share: GuestShare, libraries: ShareLibrary[]): string {
-    if (share.scope === "titles") return `Sélection : ${countTitles(share.titles.length)}`;
+/** Les listes auxquelles l'invité est abonné (une liste supprimée entre-temps n'y est plus). */
+function guestLists(share: GuestShare, lists: TitleList[]): TitleList[] {
+    return lists.filter((l) => share.lists.includes(l.id));
+}
+
+/** Combien de titres l'invité voit : les siens plus ceux de ses listes, sans compter deux fois le même. */
+function effectiveCount(share: GuestShare, lists: TitleList[]): number {
+    const all = [...share.titles, ...guestLists(share, lists).flatMap((l) => l.titles)];
+    return new Set(all.map((t) => `${t.type}-${t.id}`)).size;
+}
+
+function scopeLabel(share: GuestShare, libraries: ShareLibrary[], lists: TitleList[]): string {
+    if (share.scope === "titles") {
+        const names = guestLists(share, lists).map((l) => l.name);
+        const via = names.length ? ` (${names.length > 1 ? "listes" : "liste"} : ${names.join(", ")})` : "";
+        return `Sélection : ${countTitles(effectiveCount(share, lists))}${via}`;
+    }
     if (share.scope === "all") return "Toute la médiathèque";
     const names = share.libraries.map((id) => libraries.find((l) => l.id === id)?.name).filter(Boolean);
     return names.length ? names.join(", ") : "Aucune bibliothèque (retirée de Jellyfin)";
@@ -380,13 +400,33 @@ interface MediaHit {
 const titleKey = (t: { type: string; id: number }) => `${t.type}-${t.id}`;
 
 /**
- * Choix des films et séries d'un invité. On travaille sur une copie de la
- * sélection : rien n'est envoyé tant qu'on n'a pas cliqué sur Enregistrer
- * (la liste complète remplace alors l'ancienne).
+ * Fenêtre de choix de films et de séries, commune aux invités et aux listes.
+ * On travaille sur une copie : rien n'est envoyé tant qu'on n'a pas cliqué
+ * sur Enregistrer (la sélection complète remplace alors l'ancienne).
+ * `lists` (invités seulement) : les listes auxquelles on peut l'abonner.
  */
-function TitlesDialog({ share, onClose }: { share: GuestShare; onClose: () => void }) {
-    const update = useUpdateShare();
-    const [picked, setPicked] = useState<ShareTitleStatus[]>(share.titles);
+function TitlesPicker({
+    heading,
+    description,
+    initial,
+    lists,
+    initialLists = [],
+    pending,
+    onSave,
+    onClose,
+}: {
+    heading: string;
+    description: string;
+    initial: ShareTitleStatus[];
+    lists?: TitleList[];
+    initialLists?: number[];
+    pending: boolean;
+    /** `available` est calculé par le serveur : il n'est pas renvoyé. */
+    onSave: (titles: ShareTitle[], listIds: number[]) => void;
+    onClose: () => void;
+}) {
+    const [picked, setPicked] = useState<ShareTitleStatus[]>(initial);
+    const [listIds, setListIds] = useState<number[]>(initialLists);
     const [input, setInput] = useState("");
     // On attend la fin de la frappe avant d'interroger le serveur (une requête, pas une par touche).
     const term = useDebounce(input.trim(), 300);
@@ -398,31 +438,12 @@ function TitlesDialog({ share, onClose }: { share: GuestShare; onClose: () => vo
     const chosen = new Set(picked.map(titleKey));
     const hits = term.length >= 2 ? (search.data?.items ?? []) : [];
 
-    const save = () =>
-        update.mutate(
-            // `available` est calculé par le serveur : on ne le renvoie pas.
-            { id: share.id, titles: picked.map(({ type, id, title, year }) => ({ type, id, title, year })) },
-            {
-                onSuccess: (r) => {
-                    if (r.sync === "pending") {
-                        toast.warning("Jellyfin n'a pas tout appliqué", { description: "Nouvel essai automatique dans le quart d'heure." });
-                    } else {
-                        toast.success("Sélection enregistrée");
-                    }
-                    onClose();
-                },
-                onError: (e) => toast.error("Enregistrement impossible", { description: e.message }),
-            },
-        );
-
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Titres de {share.name}</DialogTitle>
-                    <DialogDescription>
-                        {share.name} ne verra que ces films et séries. Pour une série, tous les épisodes sont inclus, y compris ceux à venir.
-                    </DialogDescription>
+                    <DialogTitle>{heading}</DialogTitle>
+                    <DialogDescription>{description}</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4">
                     <div className="relative">
@@ -509,16 +530,155 @@ function TitlesDialog({ share, onClose }: { share: GuestShare; onClose: () => vo
                         )}
                     </section>
 
+                    {lists && lists.length > 0 && (
+                        <section>
+                            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">Listes · leurs titres s&apos;ajoutent à la sélection</h3>
+                            <ul className="space-y-1.5">
+                                {lists.map((l) => (
+                                    <li key={l.id}>
+                                        <label className="flex items-center gap-2 text-sm">
+                                            <input
+                                                type="checkbox"
+                                                aria-label={l.name}
+                                                checked={listIds.includes(l.id)}
+                                                onChange={(e) => setListIds((cur) => (e.target.checked ? [...cur, l.id] : cur.filter((id) => id !== l.id)))}
+                                                className="h-4 w-4 accent-[#4A9EFF]"
+                                            />
+                                            {l.name}
+                                            <span className="text-xs text-muted-foreground">{countTitles(l.titles.length)}</span>
+                                        </label>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+
                     <div className="flex justify-end gap-2">
                         <Button variant="tinted" onClick={onClose}>
                             Annuler
                         </Button>
-                        <Button onClick={save} disabled={update.isPending}>
-                            {update.isPending ? <Loader2 className="animate-spin" /> : null}
+                        <Button onClick={() => onSave(picked.map(({ type, id, title, year }) => ({ type, id, title, year })), listIds)} disabled={pending}>
+                            {pending ? <Loader2 className="animate-spin" /> : null}
                             Enregistrer
                         </Button>
                     </div>
                 </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/** Jellyfin a-t-il tout appliqué ? Sinon on le dit, sans alarmer : le serveur réessaie seul. */
+function reportSync(sync: "ok" | "pending", done: string) {
+    if (sync === "pending") toast.warning("Jellyfin n'a pas tout appliqué", { description: "Nouvel essai automatique dans le quart d'heure." });
+    else toast.success(done);
+}
+
+/** Titres propres d'un invité, et listes auxquelles il est abonné. */
+function GuestTitlesDialog({ share, lists, onClose }: { share: GuestShare; lists: TitleList[]; onClose: () => void }) {
+    const update = useUpdateShare();
+    return (
+        <TitlesPicker
+            heading={`Titres de ${share.name}`}
+            description={`${share.name} ne verra que ces films et séries. Pour une série, tous les épisodes sont inclus, y compris ceux à venir.`}
+            initial={share.titles}
+            lists={lists}
+            initialLists={share.lists.filter((id) => lists.some((l) => l.id === id))}
+            pending={update.isPending}
+            onClose={onClose}
+            onSave={(titles, listIds) =>
+                update.mutate(
+                    { id: share.id, titles, lists: listIds },
+                    {
+                        onSuccess: (r) => {
+                            reportSync(r.sync, "Sélection enregistrée");
+                            onClose();
+                        },
+                        onError: (e) => toast.error("Enregistrement impossible", { description: e.message }),
+                    },
+                )
+            }
+        />
+    );
+}
+
+/** Titres d'une liste réutilisable : tous les invités abonnés suivent. */
+function ListTitlesDialog({ list, onClose }: { list: TitleList; onClose: () => void }) {
+    const update = useUpdateTitleList();
+    return (
+        <TitlesPicker
+            heading={`Titres de la liste ${list.name}`}
+            description={
+                list.guests > 0
+                    ? `Tout changement vaut aussitôt pour ${list.guests > 1 ? `les ${list.guests} invités abonnés` : "l'invité abonné"}.`
+                    : "Personne n'est encore abonné à cette liste : abonne un invité depuis sa fenêtre « Choisir les titres »."
+            }
+            initial={list.titles.map((t) => ({ ...t, available: null }))}
+            pending={update.isPending}
+            onClose={onClose}
+            onSave={(titles) =>
+                update.mutate(
+                    { id: list.id, titles },
+                    {
+                        onSuccess: (r) => {
+                            reportSync(r.sync, "Liste enregistrée");
+                            onClose();
+                        },
+                        onError: (e) => toast.error("Enregistrement impossible", { description: e.message }),
+                    },
+                )
+            }
+        />
+    );
+}
+
+/** Nom d'une liste : création ou renommage. */
+function ListNameDialog({ list, onClose, onCreated }: { list: TitleList | null; onClose: () => void; onCreated: (list: TitleList) => void }) {
+    const create = useCreateTitleList();
+    const rename = useUpdateTitleList();
+    const [name, setName] = useState(list?.name ?? "");
+    const pending = create.isPending || rename.isPending;
+    const fail = (e: Error) => toast.error("Enregistrement impossible", { description: e.message });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        if (list) {
+            rename.mutate(
+                { id: list.id, name: name.trim() },
+                {
+                    onSuccess: () => {
+                        toast.success("Liste renommée");
+                        onClose();
+                    },
+                    onError: fail,
+                },
+            );
+        } else {
+            create.mutate({ name: name.trim() }, { onSuccess: onCreated, onError: fail });
+        }
+    };
+
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>{list ? "Renommer la liste" : "Nouvelle liste"}</DialogTitle>
+                    <DialogDescription>
+                        Une liste regroupe des films et séries à partager à plusieurs invités : tu la modifies une fois, tous les abonnés suivent.
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={submit} className="space-y-4">
+                    <FormField id="list-name" label="Nom de la liste">
+                        <Input id="list-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Dessins animés" autoFocus />
+                    </FormField>
+                    <div className="flex justify-end">
+                        <Button type="submit" disabled={pending || !name.trim()}>
+                            {pending ? <Loader2 className="animate-spin" /> : null}
+                            {list ? "Renommer" : "Créer"}
+                        </Button>
+                    </div>
+                </form>
             </DialogContent>
         </Dialog>
     );
@@ -547,6 +707,11 @@ export default function SharesPage() {
     // mode « sélection », à ouvrir dès que le texte d'invitation est refermé.
     const [picking, setPicking] = useState<GuestShare | null>(null);
     const [pickNext, setPickNext] = useState<GuestShare | null>(null);
+    // Listes de titres : nom (création : "new", ou la liste à renommer), titres, suppression.
+    const [namingList, setNamingList] = useState<TitleList | "new" | null>(null);
+    const [pickingList, setPickingList] = useState<TitleList | null>(null);
+    const [deletingList, setDeletingList] = useState<TitleList | null>(null);
+    const delList = useDeleteTitleList();
 
     if (isLoading) return <TableSkeleton rows={4} />;
     if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
@@ -617,7 +782,7 @@ export default function SharesPage() {
                                         </span>
                                     </p>
                                     <p className="text-xs text-muted-foreground">
-                                        {scopeLabel(share, data.libraries)} · {share.max_bitrate / 1_000_000} Mb/s · {share.max_sessions}{" "}
+                                        {scopeLabel(share, data.libraries, data.lists)} · {share.max_bitrate / 1_000_000} Mb/s · {share.max_sessions}{" "}
                                         {share.max_sessions > 1 ? "appareils" : "appareil"}
                                     </p>
                                     <p className="text-[11px] text-muted-foreground">
@@ -625,7 +790,7 @@ export default function SharesPage() {
                                         {share.expires_at && ` · ${share.state === "expired" ? "accès terminé le" : "jusqu'au"} ${formatDate(share.expires_at)}`}
                                         {share.last_activity && ` · vu le ${formatDate(share.last_activity)}`}
                                     </p>
-                                    {share.scope === "titles" && share.titles.length === 0 && (
+                                    {share.scope === "titles" && effectiveCount(share, data.lists) === 0 && (
                                         <p className="text-[11px] text-warning">Aucun titre choisi : cet invité ne voit rien pour l&apos;instant.</p>
                                     )}
                                     {share.state === "blocked" && share.blocked_reason && (
@@ -667,6 +832,51 @@ export default function SharesPage() {
                                         </>
                                     )}
                                     <Button variant="ghost" size="sm" onClick={() => setDeleting(share)} aria-label={`Supprimer ${share.name}`}>
+                                        <Trash2 />
+                                    </Button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Panel>
+
+            <Panel
+                title="Listes de titres"
+                icon={ListChecks}
+                action={
+                    <Button size="sm" variant="tinted" onClick={() => setNamingList("new")} disabled={data.lists.length >= data.max_lists}>
+                        <ListPlus />
+                        Nouvelle liste
+                    </Button>
+                }
+                bodyClassName="space-y-3"
+            >
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                    Une liste (« Dessins animés », « Films de Noël ») se partage à plusieurs invités limités à une sélection de titres : tu la modifies
+                    une fois, tous les abonnés suivent. Pour abonner un invité, ouvre « Choisir les titres » sur sa ligne.
+                </p>
+                {data.lists.length === 0 ? (
+                    <p className="py-4 text-center text-sm text-muted-foreground">Aucune liste pour l&apos;instant.</p>
+                ) : (
+                    <ul className="divide-y divide-white/[0.05]">
+                        {data.lists.map((list) => (
+                            <li key={list.id} data-testid={`list-${list.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                                <div className="min-w-0 flex-1 basis-56">
+                                    <p className="truncate text-sm font-semibold">{list.name}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                        {countTitles(list.titles.length)} ·{" "}
+                                        {list.guests === 0 ? "aucun invité abonné" : `${list.guests} ${list.guests > 1 ? "invités abonnés" : "invité abonné"}`}
+                                    </p>
+                                </div>
+                                <div className="flex shrink-0 items-center">
+                                    <Button variant="ghost" size="sm" onClick={() => setPickingList(list)} aria-label={`Choisir les titres de la liste ${list.name}`}>
+                                        <ListChecks />
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => setNamingList(list)} aria-label={`Renommer la liste ${list.name}`}>
+                                        <Pencil />
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => setDeletingList(list)} aria-label={`Supprimer la liste ${list.name}`}>
                                         <Trash2 />
                                     </Button>
                                 </div>
@@ -749,7 +959,43 @@ export default function SharesPage() {
                 }}
             />
 
-            {picking && <TitlesDialog key={picking.id} share={picking} onClose={() => setPicking(null)} />}
+            {picking && <GuestTitlesDialog key={picking.id} share={picking} lists={data.lists} onClose={() => setPicking(null)} />}
+            {pickingList && <ListTitlesDialog key={`list-${pickingList.id}`} list={pickingList} onClose={() => setPickingList(null)} />}
+            {namingList && (
+                <ListNameDialog
+                    key={namingList === "new" ? "new" : namingList.id}
+                    list={namingList === "new" ? null : namingList}
+                    onClose={() => setNamingList(null)}
+                    onCreated={(created) => {
+                        // Liste créée vide : on enchaîne sur le choix de ses titres.
+                        setNamingList(null);
+                        setPickingList(created);
+                    }}
+                />
+            )}
+            <ConfirmDialog
+                open={deletingList !== null}
+                onOpenChange={(open) => !open && setDeletingList(null)}
+                title={`Supprimer la liste « ${deletingList?.name ?? ""} » ?`}
+                description={
+                    deletingList && deletingList.guests > 0
+                        ? `${deletingList.guests > 1 ? `${deletingList.guests} invités y sont abonnés : ils` : "Un invité y est abonné : il"} ne ${deletingList.guests > 1 ? "verront" : "verra"} plus ses titres (sauf ceux choisis à part).`
+                        : "Aucun invité n'y est abonné."
+                }
+                destructive
+                confirmLabel="Supprimer"
+                onConfirm={() =>
+                    deletingList
+                        ? delList.mutateAsync(deletingList.id).then(
+                              () => {
+                                  toast.success("Liste supprimée");
+                                  setDeletingList(null);
+                              },
+                              (e: Error) => toast.error("Suppression impossible", { description: e.message }),
+                          )
+                        : undefined
+                }
+            />
 
             <ConfirmDialog
                 open={renewing !== null}

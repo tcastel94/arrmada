@@ -88,6 +88,14 @@ menu **⋯ › Partager avec…**, coche les invités concernés, **Enregistrer*
 Seuls les invités limités à une sélection de titres sont cochables ; pour les
 autres, le périmètre se change dans *Réglages › Partages*.
 
+**Les mêmes titres pour plusieurs invités : les listes.** Dans *Réglages ›
+Partages › Listes de titres*, **Nouvelle liste** (« Dessins animés »), puis
+choisis ses titres. Pour abonner un invité, ouvre *Choisir les titres* sur sa
+ligne et coche la liste. Ensuite tu ne touches plus qu'à la liste : un titre
+ajouté ou retiré vaut pour tous les abonnés. Un invité voit ses titres propres
+**plus** ceux de ses listes. Supprimer une liste retire ses titres à ses
+abonnés, pas ceux que tu leur avais choisis à part.
+
 À savoir sur la sélection de titres :
 
 - Tant que tu n'as rien choisi, l'invité **ne voit rien** (jamais tout).
