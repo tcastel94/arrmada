@@ -46,6 +46,19 @@ _DEFAULT_POLICY = {
 }
 
 
+def _item(
+    item_id: str, kind: str, name: str, provider: str, provider_id: str, tags: list[str]
+) -> dict[str, Any]:
+    return {
+        "Id": item_id,
+        "Type": kind,
+        "Name": name,
+        "Overview": "Arrakis." if item_id == "mov-dune" else "",
+        "ProviderIds": {provider: provider_id},
+        "Tags": tags,
+    }
+
+
 def _reset_jf() -> None:
     JF.clear()
     JF.update(
@@ -71,6 +84,19 @@ def _reset_jf() -> None:
         hits=0,
         html=False,
         seq=0,
+        # Médiathèque : deux films, une série. « famille » est une étiquette posée
+        # à la main par le propriétaire : ArrMada ne doit jamais y toucher.
+        items={
+            "mov-dune": _item("mov-dune", "Movie", "Dune", "Tmdb", "438631", ["famille"]),
+            "mov-up": _item("mov-up", "Movie", "Là-haut", "Tmdb", "14160", []),
+            "ser-expanse": _item("ser-expanse", "Series", "The Expanse", "Tvdb", "280619", []),
+        },
+        item_posts=0,  # écritures d'éléments reçues
+        item_lists=0,  # lectures de l'index complet
+        log=[],  # journal des écritures, dans l'ordre : « policy:u-1 », « tag:mov-dune »
+        fail_item_posts=set(),  # éléments dont l'écriture répond 500
+        leak=False,  # vrai : ce Jellyfin ignore AllowedTags (l'invité voit tout)
+        count_error=False,  # vrai : la mesure de visibilité répond 500
     )
 
 
@@ -123,6 +149,37 @@ def _jf_handle(request: httpx.Request) -> httpx.Response:
             return httpx.Response(404)
         users[uid]["password"] = body["NewPw"]
         return httpx.Response(204)
+    items = JF["items"]
+    if path == "/Items" and method == "GET":
+        uid = request.url.params.get("userId")
+        if uid is None:  # index complet, vu par l'administrateur
+            JF["item_lists"] += 1
+            return httpx.Response(
+                200, json={"Items": list(items.values()), "TotalRecordCount": len(items)}
+            )
+        if JF["count_error"]:
+            return httpx.Response(500)
+        if uid not in users:
+            return httpx.Response(404)
+        # Ce que CE compte voit : tout si AllowedTags est vide, sinon les seuls
+        # éléments qui portent une étiquette autorisée (règle du vrai Jellyfin).
+        allowed = set(users[uid]["Policy"].get("AllowedTags") or [])
+        seen = [i for i in items.values() if JF["leak"] or not allowed or allowed & set(i["Tags"])]
+        return httpx.Response(200, json={"Items": [], "TotalRecordCount": len(seen)})
+    m = re.fullmatch(r"/Items/([^/]+)", path)
+    if m:
+        item_id = m.group(1)
+        if item_id not in items:
+            return httpx.Response(404)
+        if method == "GET":
+            return httpx.Response(200, json=items[item_id])
+        if method == "POST":
+            if item_id in JF["fail_item_posts"]:
+                return httpx.Response(500)
+            JF["item_posts"] += 1
+            JF["log"].append(f"tag:{item_id}")
+            items[item_id] = body  # remplacé en entier, comme le vrai Jellyfin
+            return httpx.Response(204)
     m = re.fullmatch(r"/Users/([^/]+)(/Policy)?", path)
     if m:
         uid = m.group(1)
@@ -130,6 +187,7 @@ def _jf_handle(request: httpx.Request) -> httpx.Response:
             return httpx.Response(404)
         if m.group(2) and method == "POST":
             JF["policy_calls"] += 1
+            JF["log"].append(f"policy:{uid}")
             users[uid]["Policy"] = body  # remplacée en entier, comme le vrai Jellyfin
             return httpx.Response(204)
         if method == "DELETE":
@@ -232,6 +290,38 @@ async def test_client_libraries_and_proxies(fake_jf: dict[str, str]) -> None:
     assert await ju.known_proxies(JF_URL, "j-key") is None
 
 
+async def test_client_lists_media_items(fake_jf: dict[str, str]) -> None:
+    items = {i["id"]: i for i in await ju.list_media_items(JF_URL, "j-key")}
+    assert items["mov-dune"] == {
+        "id": "mov-dune",
+        "type": "movie",
+        "provider_id": "438631",
+        "tags": ["famille"],
+    }
+    assert items["ser-expanse"]["type"] == "series"
+    assert items["ser-expanse"]["provider_id"] == "280619"
+
+
+async def test_client_tag_keeps_owner_tags_and_other_fields(fake_jf: dict[str, str]) -> None:
+    tag = "arrmada-invite-u-1"
+    assert await ju.set_item_tag(JF_URL, "j-key", "mov-dune", tag, True) is True
+    assert JF["items"]["mov-dune"]["Tags"] == ["famille", tag]
+    assert JF["items"]["mov-dune"]["Overview"] == "Arrakis."  # le reste de la fiche est intact
+    posts = JF["item_posts"]
+    await ju.set_item_tag(JF_URL, "j-key", "mov-dune", tag, True)
+    assert JF["item_posts"] == posts  # déjà posée : rien à écrire
+    await ju.set_item_tag(JF_URL, "j-key", "mov-dune", tag, False)
+    assert JF["items"]["mov-dune"]["Tags"] == ["famille"]
+    assert await ju.set_item_tag(JF_URL, "j-key", "inconnu", "x", True) is False
+
+
+async def test_client_visible_media_count(fake_jf: dict[str, str]) -> None:
+    uid = await ju.create_user(JF_URL, "j-key", "paul", "pw")
+    assert await ju.visible_media_count(JF_URL, "j-key", uid) == 3
+    await ju.set_policy(JF_URL, "j-key", uid, {"AllowedTags": ["famille"]})
+    assert await ju.visible_media_count(JF_URL, "j-key", uid) == 1
+
+
 # ── Adresse publique de Jellyfin ────────────────────────────────
 
 
@@ -285,11 +375,24 @@ async def test_shares_routes_refuse_tv_tokens(client: AsyncClient, fake_jf: dict
 PAST = "2026-01-01T00:00:00+00:00"
 
 
+# Sessions ouvertes par les tests, refermées après chacun. Laissées ouvertes,
+# elles gardaient un verrou sur la base SQLite des tests : selon le moment où
+# Python les ramassait, le test suivant trouvait une base sans tables.
+_OPEN_SESSIONS: list[AsyncGenerator[AsyncSession, None]] = []
+
+
+@pytest.fixture(autouse=True)
+async def _close_sessions() -> AsyncGenerator[None, None]:
+    yield
+    while _OPEN_SESSIONS:
+        await _OPEN_SESSIONS.pop().aclose()
+
+
 async def _session() -> AsyncSession:
     """Session sur la base des tests (celle que la conftest branche sur l'appli)."""
-    async for db in app.dependency_overrides[get_db]():
-        return db
-    raise AssertionError("pas de session de test")
+    source = app.dependency_overrides[get_db]()
+    _OPEN_SESSIONS.append(source)
+    return await anext(source)
 
 
 async def _ready(client: AsyncClient, h: dict[str, str]) -> None:
