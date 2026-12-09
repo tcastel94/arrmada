@@ -25,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.guest_share import GuestShare
+from app.models.guest_share import GuestShare, TitleList
 from app.services import jellyfin
 from app.services import jellyfin_users as ju
 from app.utils.logger import get_logger
@@ -43,6 +43,7 @@ MAX_NAME = 40
 SCOPES = ("all", "libraries", "titles")
 MAX_TITLES = 500
 MAX_TITLE_LENGTH = 200
+MAX_LISTS = 20  # listes de titres réutilisables
 _TITLE_TYPES = ("movie", "series")
 
 # Sans i, l, o, 0 ni 1 : rien qui se confonde quand on dicte le mot de passe.
@@ -321,6 +322,14 @@ def _clean(data: dict[str, Any], known_library_ids: set[str]) -> dict[str, Any]:
         out["scope"] = data["scope"]
     if "titles" in data:
         out["titles"] = _clean_titles(data["titles"])
+    if "lists" in data:
+        ids = data["lists"]
+        valid = isinstance(ids, list) and all(
+            isinstance(i, int) and not isinstance(i, bool) for i in ids
+        )
+        if not valid or len(set(ids)) != len(ids):
+            raise ShareError(422, "Listes de titres illisibles.")
+        out["lists"] = list(ids)
     return out
 
 
@@ -351,6 +360,12 @@ def _clean_titles(raw: Any) -> list[dict[str, Any]]:
         seen.add((kind, ident))
         out.append({"type": kind, "id": ident, "title": title.strip(), "year": year})
     return out
+
+
+def _check_lists(values: dict[str, Any], list_titles: dict[int, Any]) -> None:
+    """Refuse un abonnement à une liste qui n'existe pas (ou plus)."""
+    if any(list_id not in list_titles for list_id in values.get("lists", [])):
+        raise ShareError(422, "Une des listes choisies n'existe plus.")
 
 
 def _resolve_scope(values: dict[str, Any], scope: str, libraries: list[str]) -> None:
@@ -427,6 +442,8 @@ def _public(
             {**t, "available": (t["type"], str(t["id"])) in visible if known else None}
             for t in share.titles or []
         ],
+        # Listes auxquelles l'invité est abonné (leurs titres s'ajoutent aux siens)
+        "lists": list(share.lists or []),
         "blocked_reason": share.blocked_reason,
         "max_bitrate": share.max_bitrate,
         "max_sessions": share.max_sessions,
@@ -435,6 +452,41 @@ def _public(
         "state": _state(share, jf_users),
         "last_activity": jf_user.get("LastActivityDate"),
         "created_at": _iso(share.created_at),
+    }
+
+
+# Titres de chaque liste, par identifiant de liste.
+ListTitles = dict[int, list[dict[str, Any]]]
+
+
+async def _list_rows(db: AsyncSession) -> list[TitleList]:
+    result = await db.execute(select(TitleList).order_by(TitleList.name, TitleList.id))
+    return list(result.scalars().all())
+
+
+async def _list_titles(db: AsyncSession) -> ListTitles:
+    return {row.id: list(row.titles or []) for row in await _list_rows(db)}
+
+
+def wanted_keys(share: GuestShare, list_titles: ListTitles) -> set[tuple[str, str]]:
+    """Ce que l'invité doit voir, en (type, identifiant TMDB/TVDB) : ses titres
+    propres PLUS ceux des listes auxquelles il est abonné. Vide hors mode
+    « titres ». Une liste supprimée entre-temps ne compte simplement plus."""
+    if share_scope(share) != "titles":
+        return set()
+    titles = list(share.titles or [])
+    for list_id in share.lists or []:
+        titles += list_titles.get(list_id, [])
+    return {(t["type"], str(t["id"])) for t in titles}
+
+
+def _public_list(row: TitleList, guests: list[GuestShare]) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "titles": list(row.titles or []),
+        # Invités abonnés, quel que soit leur périmètre du moment
+        "guests": sum(1 for g in guests if row.id in (g.lists or [])),
     }
 
 
@@ -492,6 +544,8 @@ async def overview(db: AsyncSession) -> dict[str, Any]:
         "max_guests": MAX_GUESTS,
         "defaults": {"max_bitrate": DEFAULT_BITRATE, "max_sessions": DEFAULT_SESSIONS},
         "items": [_public(row, jf_users, items) for row in rows],
+        "lists": [_public_list(row, rows) for row in await _list_rows(db)],
+        "max_lists": MAX_LISTS,
     }
 
 
@@ -504,7 +558,11 @@ _LEAK_REASON = (
 
 
 async def _retag(
-    share: GuestShare, base: str, key: str, items: list[dict[str, Any]]
+    share: GuestShare,
+    base: str,
+    key: str,
+    items: list[dict[str, Any]],
+    list_titles: ListTitles,
 ) -> tuple[bool, int]:
     """Pose l'étiquette de l'invité sur sa sélection, la retire du reste.
 
@@ -516,11 +574,7 @@ async def _retag(
     `items` est tenu à jour au passage, pour servir à l'invité suivant.
     """
     tag = share_tag(share)
-    wanted = (
-        {(t["type"], str(t["id"])) for t in share.titles or []}
-        if share_scope(share) == "titles"
-        else set()
-    )
+    wanted = wanted_keys(share, list_titles)
     complete, tagged = True, 0
     for item in items:
         has = tag in item["tags"]
@@ -593,6 +647,7 @@ async def sync_share(
     key: str,
     known_library_ids: set[str],
     items: list[dict[str, Any]] | None,
+    list_titles: ListTitles,
     *,
     apply_policy: bool = True,
 ) -> bool:
@@ -614,7 +669,7 @@ async def sync_share(
         )
     if items is None:
         return False
-    complete, tagged = await _retag(share, base, key, items)
+    complete, tagged = await _retag(share, base, key, items, list_titles)
     if titles_mode:
         await _measure(share, base, key, tagged)
     return complete
@@ -622,7 +677,7 @@ async def sync_share(
 
 def _uses_tags(share: GuestShare) -> bool:
     """Cet invité peut-il avoir des étiquettes dans Jellyfin ?"""
-    return share_scope(share) == "titles" or bool(share.titles)
+    return share_scope(share) == "titles" or bool(share.titles) or bool(share.lists)
 
 
 # ── Écriture ────────────────────────────────────────────────────
@@ -645,6 +700,8 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         known = {lib["id"] for lib in await ju.list_libraries(base, key)}
         values = _clean({"name": "", **data}, known)
         _resolve_scope(values, "all", [])
+        list_titles = await _list_titles(db)
+        _check_lists(values, list_titles)
         taken = {str(u.get("Name") or "") for u in await ju.list_users(base, key)}
         username = slug_username(values["name"], taken)
         password = generate_password()
@@ -659,6 +716,7 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         libraries=values.get("libraries", []),
         scope=values["scope"],
         titles=values.get("titles", []),
+        lists=values.get("lists", []),
         max_bitrate=values.get("max_bitrate", DEFAULT_BITRATE),
         max_sessions=values.get("max_sessions", DEFAULT_SESSIONS),
         expires_at=values.get("expires_at"),
@@ -667,7 +725,7 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
     )
     try:
         items = await _index(base, key) if _uses_tags(share) else []
-        synced = await sync_share(share, base, key, known, items)
+        synced = await sync_share(share, base, key, known, items, list_titles)
         db.add(share)
         await db.commit()
         await db.refresh(share)
@@ -709,12 +767,14 @@ async def update(db: AsyncSession, share_id: int, data: dict[str, Any]) -> dict[
         known = {lib["id"] for lib in await ju.list_libraries(base, key)}
         values = _clean(data, known)
         _resolve_scope(values, share_scope(share), list(share.libraries or []))
+        list_titles = await _list_titles(db)
+        _check_lists(values, list_titles)
         had_tags = _uses_tags(share)
         for field, value in values.items():
             setattr(share, field, value)
         # L'index n'est lu que si des étiquettes sont en jeu (avant ou après).
         items = await _index(base, key) if had_tags or _uses_tags(share) else []
-        synced = await sync_share(share, base, key, known, items)
+        synced = await sync_share(share, base, key, known, items, list_titles)
     except (ShareError, ju.JellyfinError) as exc:
         await db.rollback()
         if isinstance(exc, ju.JellyfinError):
@@ -812,6 +872,100 @@ async def enforce_expiry(db: AsyncSession) -> int:
     return cut
 
 
+# ── Listes de titres réutilisables ──────────────────────────────
+
+
+def _clean_list_name(raw: Any, others: list[TitleList]) -> str:
+    name = raw.strip() if isinstance(raw, str) else ""
+    if not name or len(name) > MAX_NAME:
+        raise ShareError(422, f"Donne un nom à la liste ({MAX_NAME} caractères au plus).")
+    if any(o.name.casefold() == name.casefold() for o in others):
+        raise ShareError(422, f"Une liste « {name} » existe déjà.")
+    return name
+
+
+async def _sync_subscribers(db: AsyncSession, list_id: int) -> bool:
+    """Réétiquette les invités abonnés à une liste qui vient de changer.
+
+    Vrai si tout est appliqué. Ne lève jamais : la liste est déjà enregistrée
+    (c'est l'état voulu), et la passe des 15 minutes termine ce qui manque.
+    Les droits des comptes ne sont pas réécrits : seules les étiquettes bougent.
+    """
+    guests = [
+        g for g in await _rows(db) if list_id in (g.lists or []) and share_scope(g) == "titles"
+    ]
+    if not guests:
+        return True
+    config = await jellyfin.get_config(db)
+    if config is None:
+        return False
+    base, key = config
+    items = await _index(base, key)
+    list_titles = await _list_titles(db)
+    complete = True
+    for share in guests:
+        try:
+            done = await sync_share(share, base, key, set(), items, list_titles, apply_policy=False)
+        except ju.JellyfinError:
+            done = False
+        complete = complete and done
+    await db.commit()  # blocages posés ou levés par la mesure
+    return complete
+
+
+async def create_list(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
+    """Crée une liste (vide ou non). Personne n'y est encore abonné."""
+    existing = await _list_rows(db)
+    if len(existing) >= MAX_LISTS:
+        raise ShareError(409, f"{MAX_LISTS} listes au plus : supprime-en une pour en ajouter.")
+    row = TitleList(
+        name=_clean_list_name(data.get("name"), existing),
+        titles=_clean_titles(data.get("titles", [])),
+        created_at=datetime.now(UTC),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _public_list(row, [])
+
+
+async def update_list(
+    db: AsyncSession, list_id: int, data: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Renomme une liste ou change ses titres ; les abonnés suivent aussitôt."""
+    row = await db.get(TitleList, list_id)
+    if row is None:
+        return None
+    if "name" in data:
+        others = [o for o in await _list_rows(db) if o.id != list_id]
+        row.name = _clean_list_name(data["name"], others)
+    retag = "titles" in data
+    if retag:
+        row.titles = _clean_titles(data["titles"])
+    await db.commit()
+    await db.refresh(row)
+    synced = await _sync_subscribers(db, list_id) if retag else True
+    return {**_public_list(row, await _rows(db)), "sync": "ok" if synced else "pending"}
+
+
+async def delete_list(db: AsyncSession, list_id: int) -> bool:
+    """Supprime une liste : ses abonnés perdent ses titres (pas les leurs)."""
+    row = await db.get(TitleList, list_id)
+    if row is None:
+        return False
+    subscribers = [g for g in await _rows(db) if list_id in (g.lists or [])]
+    # On garde l'abonnement le temps de retirer les étiquettes : la liste,
+    # vidée, ne donne plus rien, et `_sync_subscribers` trouve encore ses invités.
+    row.titles = []
+    await db.commit()
+    await _sync_subscribers(db, list_id)
+    for share in subscribers:
+        share.lists = [i for i in share.lists or [] if i != list_id]
+    await db.delete(row)
+    await db.commit()
+    return True
+
+
 # ── Rattrapage périodique ───────────────────────────────────────
 
 
@@ -835,6 +989,7 @@ async def maintain(db: AsyncSession) -> dict[str, int]:
     if config is None:
         return {**result, "pending": len(rows)}
     base, key = config
+    list_titles = await _list_titles(db)
     try:
         known = {lib["id"] for lib in await ju.list_libraries(base, key)}
         jf_users = {str(u.get("Id")): u for u in await ju.list_users(base, key)}
@@ -867,7 +1022,9 @@ async def maintain(db: AsyncSession) -> dict[str, int]:
         try:
             if drifted:
                 await ju.set_policy(base, key, share.jellyfin_user_id, expected)
-            complete = await sync_share(share, base, key, known, items, apply_policy=False)
+            complete = await sync_share(
+                share, base, key, known, items, list_titles, apply_policy=False
+            )
         except ju.JellyfinError as exc:
             logger.warning("Partages : « %s » pas encore en ordre (%s)", share.name, exc.message)
             complete = False

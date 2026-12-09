@@ -54,6 +54,40 @@ async def create_share(data: dict, db: AsyncSession = Depends(get_db)) -> dict:
         raise _refuse(exc) from exc
 
 
+# ── Listes de titres réutilisables ──────────────────────────────
+
+
+@router.post("/lists", status_code=201)
+async def create_title_list(data: dict, db: AsyncSession = Depends(get_db)) -> dict:
+    """Crée une liste de titres (« Dessins animés ») à laquelle abonner des invités."""
+    try:
+        return await guest_shares.create_list(db, data or {})
+    except guest_shares.ShareError as exc:
+        raise _refuse(exc) from exc
+
+
+@router.patch("/lists/{list_id}")
+async def update_title_list(list_id: int, data: dict, db: AsyncSession = Depends(get_db)) -> dict:
+    """Renomme une liste ou remplace ses titres ; les invités abonnés suivent."""
+    try:
+        result = await guest_shares.update_list(db, list_id, data or {})
+    except guest_shares.ShareError as exc:
+        raise _refuse(exc) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Liste inconnue")
+    return result
+
+
+@router.delete("/lists/{list_id}")
+async def delete_title_list(list_id: int, db: AsyncSession = Depends(get_db)) -> dict:
+    if not await guest_shares.delete_list(db, list_id):
+        raise HTTPException(status_code=404, detail="Liste inconnue")
+    return {"status": "ok"}
+
+
+# ── Invités ─────────────────────────────────────────────────────
+
+
 @router.patch("/{share_id}")
 async def update_share(share_id: int, data: dict, db: AsyncSession = Depends(get_db)) -> dict:
     try:
