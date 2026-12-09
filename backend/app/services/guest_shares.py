@@ -37,6 +37,12 @@ DEFAULT_SESSIONS = 2
 MIN_BITRATE, MAX_BITRATE = 1_000_000, 100_000_000
 MIN_SESSIONS, MAX_SESSIONS = 1, 6
 MAX_NAME = 40
+# Périmètres possibles d'un invité : tout, des bibliothèques entières, ou une
+# sélection de films et de séries (exclusifs : un seul à la fois).
+SCOPES = ("all", "libraries", "titles")
+MAX_TITLES = 500
+MAX_TITLE_LENGTH = 200
+_TITLE_TYPES = ("movie", "series")
 
 # Sans i, l, o, 0 ni 1 : rien qui se confonde quand on dicte le mot de passe.
 _PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -171,6 +177,24 @@ def is_expired(share: GuestShare, now: datetime | None = None) -> bool:
     return expires is not None and expires <= (now or datetime.now(UTC))
 
 
+def share_scope(share: GuestShare) -> str:
+    """Périmètre de l'invité. Les lignes créées avant la colonne `scope` n'en
+    ont pas : on le déduit de leurs bibliothèques, comme avant."""
+    if share.scope in SCOPES:
+        return str(share.scope)
+    return "libraries" if share.libraries else "all"
+
+
+def share_tag(share: GuestShare) -> str:
+    """L'étiquette Jellyfin propre à cet invité, posée sur ses films et séries.
+
+    Bâtie sur l'identifiant du compte Jellyfin (unique à vie) et non sur le
+    numéro de ligne : SQLite réutilise un numéro libéré, et un nouvel invité
+    hériterait des étiquettes oubliées d'un ancien.
+    """
+    return f"arrmada-invite-{share.jellyfin_user_id}"
+
+
 def guest_policy(share: GuestShare, known_library_ids: set[str]) -> dict[str, Any]:
     """LA règle des droits d'un invité, appliquée à chaque création ou modification.
 
@@ -178,8 +202,15 @@ def guest_policy(share: GuestShare, known_library_ids: set[str]) -> dict[str, An
     puis retirée de Jellyfin disparaît de la liste, sans jamais faire retomber
     l'invité sur « toute la médiathèque » : mieux vaut un invité qui ne voit
     plus rien qu'un invité qui voit tout.
+
+    En mode « sélection de titres », l'invité a accès à tous les dossiers mais
+    Jellyfin ne lui montre que ce qui porte SON étiquette (`AllowedTags`).
+    L'étiquette est exigée même si la sélection est vide : il ne voit alors
+    rien, jamais tout. `AllowedTags` est toujours écrit, vide dans les autres
+    modes, pour qu'un changement de périmètre efface bien la restriction.
     """
-    wanted = list(share.libraries or [])
+    scope = share_scope(share)
+    wanted = list(share.libraries or []) if scope == "libraries" else []
     return {
         # Fermé
         "IsAdministrator": False,
@@ -207,13 +238,15 @@ def guest_policy(share: GuestShare, known_library_ids: set[str]) -> dict[str, An
         "EnablePlaybackRemuxing": True,
         "IsHidden": True,  # absent de l'écran de connexion de Jellyfin
         # Périmètre
-        "EnableAllFolders": not wanted,
+        "EnableAllFolders": scope != "libraries",
         "EnabledFolders": [lib for lib in wanted if lib in known_library_ids],
+        "AllowedTags": [share_tag(share)] if scope == "titles" else [],
         # Garde-fous
         "RemoteClientBitrateLimit": share.max_bitrate,
         "MaxActiveSessions": share.max_sessions,
         "LoginAttemptsBeforeLockout": 5,
-        "IsDisabled": bool(share.disabled) or is_expired(share),
+        # Coupé : suspendu à la main, arrivé à son terme, ou bloqué par sécurité.
+        "IsDisabled": bool(share.disabled) or is_expired(share) or bool(share.blocked_reason),
     }
 
 
@@ -279,7 +312,59 @@ def _clean(data: dict[str, Any], known_library_ids: set[str]) -> dict[str, Any]:
         if not isinstance(data["disabled"], bool):
             raise ShareError(422, "« Suspendu » doit valoir vrai ou faux.")
         out["disabled"] = data["disabled"]
+    if "scope" in data:
+        if data["scope"] not in SCOPES:
+            raise ShareError(
+                422, "Périmètre inconnu : toute la médiathèque, des bibliothèques ou des titres."
+            )
+        out["scope"] = data["scope"]
+    if "titles" in data:
+        out["titles"] = _clean_titles(data["titles"])
     return out
+
+
+def _clean_titles(raw: Any) -> list[dict[str, Any]]:
+    """Sélection de titres vérifiée. Un titre n'a pas à exister dans la
+    médiathèque : on peut le choisir avant qu'il soit téléchargé."""
+    illisible = ShareError(422, "Sélection de titres illisible.")
+    if not isinstance(raw, list):
+        raise illisible
+    if len(raw) > MAX_TITLES:
+        raise ShareError(422, f"{MAX_TITLES} titres au plus par invité.")
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise illisible
+        kind, ident, title, year = (entry.get(k) for k in ("type", "id", "title", "year"))
+        if kind not in _TITLE_TYPES:
+            raise illisible
+        if isinstance(ident, bool) or not isinstance(ident, int) or ident <= 0:
+            raise illisible
+        if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE_LENGTH:
+            raise illisible
+        if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
+            raise illisible
+        if (kind, ident) in seen:
+            raise ShareError(422, f"« {title.strip()} » est deux fois dans la sélection.")
+        seen.add((kind, ident))
+        out.append({"type": kind, "id": ident, "title": title.strip(), "year": year})
+    return out
+
+
+def _resolve_scope(values: dict[str, Any], scope: str, libraries: list[str]) -> None:
+    """Fixe `values["scope"]` à partir de la demande et de l'état actuel.
+
+    Un appel sans `scope` (ancien écran, script) garde le comportement
+    d'avant : cocher des bibliothèques restreint, tout décocher rouvre tout.
+    Il ne fait en revanche jamais sortir du mode « titres » : ce serait
+    élargir l'accès par un simple effet de bord.
+    """
+    if "scope" not in values and "libraries" in values and scope != "titles":
+        values["scope"] = "libraries" if values["libraries"] else "all"
+    values.setdefault("scope", scope)
+    if values["scope"] == "libraries" and not values.get("libraries", libraries):
+        raise ShareError(422, "Coche au moins une bibliothèque.")
 
 
 def _from_jellyfin(exc: ju.JellyfinError) -> ShareError:
@@ -304,6 +389,8 @@ def _state(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> str
         return "suspended"
     if is_expired(share):
         return "expired"
+    if share.blocked_reason:
+        return "blocked"  # coupé par ArrMada : la restriction par titres ne tient pas
     # Coupé dans Jellyfin alors que rien ici ne le demande : Jellyfin l'a bloqué
     # de lui-même après 5 mots de passe faux. Le dire, plutôt qu'afficher « Actif ».
     policy = jf_users[share.jellyfin_user_id].get("Policy") or {}
@@ -317,6 +404,10 @@ def _public(share: GuestShare, jf_users: dict[str, dict[str, Any]] | None) -> di
         "name": share.name,
         "username": share.jellyfin_username,
         "libraries": list(share.libraries or []),
+        "scope": share_scope(share),
+        # `available` : le titre est-il réellement visible de l'invité ? Inconnu ici.
+        "titles": [{**t, "available": None} for t in share.titles or []],
+        "blocked_reason": share.blocked_reason,
         "max_bitrate": share.max_bitrate,
         "max_sessions": share.max_sessions,
         "expires_at": _iso(share.expires_at),
@@ -389,6 +480,7 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         await ju.server_info(base, key)  # version suffisante, clé valable
         known = {lib["id"] for lib in await ju.list_libraries(base, key)}
         values = _clean({"name": "", **data}, known)
+        _resolve_scope(values, "all", [])
         taken = {str(u.get("Name") or "") for u in await ju.list_users(base, key)}
         username = slug_username(values["name"], taken)
         password = generate_password()
@@ -401,6 +493,8 @@ async def create(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         jellyfin_user_id=user_id,
         jellyfin_username=username,
         libraries=values.get("libraries", []),
+        scope=values["scope"],
+        titles=values.get("titles", []),
         max_bitrate=values.get("max_bitrate", DEFAULT_BITRATE),
         max_sessions=values.get("max_sessions", DEFAULT_SESSIONS),
         expires_at=values.get("expires_at"),
@@ -442,7 +536,9 @@ async def update(db: AsyncSession, share_id: int, data: dict[str, Any]) -> dict[
     base, key = await _local(db)
     try:
         known = {lib["id"] for lib in await ju.list_libraries(base, key)}
-        for field, value in _clean(data, known).items():
+        values = _clean(data, known)
+        _resolve_scope(values, share_scope(share), list(share.libraries or []))
+        for field, value in values.items():
             setattr(share, field, value)
         # Jellyfin d'abord : si le compte n'existe plus, rien n'est enregistré.
         await ju.set_policy(base, key, share.jellyfin_user_id, guest_policy(share, known))

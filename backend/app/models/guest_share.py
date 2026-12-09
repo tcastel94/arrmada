@@ -35,6 +35,16 @@ class GuestShare(Base):
     # … alors que `disabled` ne note que la suspension décidée à la main.
     disabled: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Périmètre : « all » (tout), « libraries » (bibliothèques ci-dessus) ou
+    # « titles » (sélection ci-dessous). Vide sur les lignes d'avant cette
+    # colonne : déduit alors de `libraries` (voir guest_shares.share_scope).
+    scope: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Sélection de titres : [{"type": "movie"|"series", "id": TMDB ou TVDB,
+    # "title", "year"}]. Gardée même hors mode « titles », pour y revenir.
+    titles: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Renseigné quand ArrMada a coupé le compte de lui-même : Jellyfin lui
+    # montrait plus de titres que sa sélection.
+    blocked_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     def __repr__(self) -> str:
         return f"<GuestShare {self.id} {self.jellyfin_username}>"

@@ -856,3 +856,144 @@ async def test_policy_failure_removes_the_jellyfin_account(
     assert r.status_code == 502
     assert set(JF["users"]) == {"u-admin"}  # jamais de compte aux droits par défaut
     assert await _items(client, fake_jf) == []
+
+
+# ── Partage titre par titre : périmètre, droits, validation ─────
+
+DUNE = {"type": "movie", "id": 438631, "title": "Dune", "year": 2021}
+EXPANSE = {"type": "series", "id": 280619, "title": "The Expanse", "year": 2015}
+ABSENT = {"type": "movie", "id": 999, "title": "Pas encore là", "year": 2027}
+
+
+async def _patch(client: AsyncClient, h: dict[str, str], share_id: int, **data: Any) -> Any:
+    return await client.patch(f"/api/shares/{share_id}", json=data, headers=h)
+
+
+def _bare(titles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """La sélection telle qu'enregistrée, sans l'indicateur calculé `available`."""
+    return [{k: v for k, v in t.items() if k != "available"} for t in titles]
+
+
+async def test_titles_scope_restricts_by_tag(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf, scope="titles"))["share"]
+    assert share["scope"] == "titles" and share["titles"] == []
+    p = _jf_user("paul")["Policy"]
+    # Sélection vide : l'étiquette est déjà exigée, l'invité ne voit rien (jamais tout).
+    assert p["AllowedTags"] == ["arrmada-invite-u-1"]
+    assert p["EnableAllFolders"] is True and p["EnabledFolders"] == []
+
+
+async def test_other_scopes_always_write_empty_allowed_tags(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    assert share["scope"] == "all"
+    assert _jf_user("paul")["Policy"]["AllowedTags"] == []
+
+
+async def test_leaving_titles_scope_clears_allowed_tags(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    sid = (await _invite(client, fake_jf, scope="titles"))["share"]["id"]
+    r = await _patch(client, fake_jf, sid, scope="libraries", libraries=["lib-movies"])
+    assert r.status_code == 200 and r.json()["scope"] == "libraries"
+    p = _jf_user("paul")["Policy"]
+    assert p["AllowedTags"] == [] and p["EnabledFolders"] == ["lib-movies"]
+    assert p["EnableAllFolders"] is False
+    r = await _patch(client, fake_jf, sid, scope="all")
+    assert r.json()["scope"] == "all"
+    p = _jf_user("paul")["Policy"]
+    assert p["AllowedTags"] == [] and p["EnableAllFolders"] is True and p["EnabledFolders"] == []
+
+
+async def test_scope_is_deduced_for_existing_guests(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    sid = (await _invite(client, fake_jf, libraries=["lib-movies"]))["share"]["id"]
+    await _invite(client, fake_jf, name="Léa")
+    # Lignes d'avant cette fonction : la colonne `scope` y est vide.
+    db = await _session()
+    for row in (await db.execute(select(GuestShare))).scalars().all():
+        row.scope = None
+    await db.commit()
+    scopes = {i["username"]: i["scope"] for i in await _items(client, fake_jf)}
+    assert scopes == {"paul": "libraries", "lea": "all"}
+    assert (await _patch(client, fake_jf, sid, max_sessions=3)).status_code == 200
+    p = _jf_user("paul")["Policy"]
+    assert p["EnabledFolders"] == ["lib-movies"] and p["EnableAllFolders"] is False
+    assert p["AllowedTags"] == [] and p["MaxActiveSessions"] == 3
+
+
+async def test_titles_validation(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    sid = (await _invite(client, fake_jf, scope="titles"))["share"]["id"]
+    for bad in (
+        {"scope": "tout"},
+        {"scope": None},
+        {"titles": "dune"},
+        {"titles": ["dune"]},
+        {"titles": [{**DUNE, "type": "episode"}]},
+        {"titles": [{**DUNE, "id": 0}]},
+        {"titles": [{**DUNE, "id": "x"}]},
+        {"titles": [{**DUNE, "id": True}]},
+        {"titles": [{**DUNE, "title": ""}]},
+        {"titles": [{**DUNE, "title": "x" * 201}]},
+        {"titles": [{**DUNE, "year": "2021"}]},
+        {"titles": [DUNE, DUNE]},
+        {"titles": [{**DUNE, "id": n} for n in range(1, 502)]},
+        {"scope": "libraries"},  # aucune bibliothèque cochée
+        {"scope": "libraries", "libraries": []},
+    ):
+        r = await _patch(client, fake_jf, sid, **bad)
+        assert r.status_code == 422, bad
+        assert r.json()["detail"]
+    # Un titre pas encore dans la médiathèque est accepté ; l'année est facultative.
+    r = await _patch(client, fake_jf, sid, titles=[ABSENT, {**EXPANSE, "year": None}])
+    assert r.status_code == 200
+    assert _bare(r.json()["titles"]) == [ABSENT, {**EXPANSE, "year": None}]
+    # Même identifiant, types différents : ce sont deux titres distincts.
+    same_id = [DUNE, {**EXPANSE, "id": DUNE["id"]}]
+    assert (await _patch(client, fake_jf, sid, titles=same_id)).status_code == 200
+    # 500 pile : accepté.
+    many = [{**DUNE, "id": n} for n in range(1, 501)]
+    assert (await _patch(client, fake_jf, sid, titles=many)).status_code == 200
+
+
+async def test_titles_are_kept_when_scope_changes(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    sid = (await _invite(client, fake_jf, scope="titles"))["share"]["id"]
+    await _patch(client, fake_jf, sid, titles=[DUNE])
+    assert (await _patch(client, fake_jf, sid, scope="all")).json()["scope"] == "all"
+    back = (await _patch(client, fake_jf, sid, scope="titles")).json()
+    assert back["scope"] == "titles" and _bare(back["titles"]) == [DUNE]
+    assert _jf_user("paul")["Policy"]["AllowedTags"] == ["arrmada-invite-u-1"]
+
+
+async def test_libraries_without_scope_never_leaves_titles_scope(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    sid = (await _invite(client, fake_jf, scope="titles"))["share"]["id"]
+    r = await _patch(client, fake_jf, sid, libraries=[])
+    assert r.json()["scope"] == "titles"
+    assert _jf_user("paul")["Policy"]["AllowedTags"] == ["arrmada-invite-u-1"]
+
+
+def test_blocked_reason_disables_the_account() -> None:
+    share = GuestShare(
+        jellyfin_user_id="u-1",
+        libraries=[],
+        blocked_reason="fuite",
+        disabled=False,
+        max_bitrate=1,
+        max_sessions=1,
+    )
+    assert gs.guest_policy(share, set())["IsDisabled"] is True
+    share.blocked_reason = None
+    assert gs.guest_policy(share, set())["IsDisabled"] is False
