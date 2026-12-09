@@ -15,17 +15,40 @@ import { apiFetch } from "@/lib/api-client";
 
 /**
  * `locked` : Jellyfin a bloqué le compte de lui-même (5 mots de passe faux) ;
+ * `blocked` : ArrMada a coupé le compte, Jellyfin lui montrait plus de titres que sa sélection ;
  * `missing` : compte supprimé à la main dans Jellyfin ; `unknown` : Jellyfin injoignable.
  */
-export type ShareState = "active" | "suspended" | "expired" | "locked" | "missing" | "unknown";
+export type ShareState = "active" | "suspended" | "expired" | "blocked" | "locked" | "missing" | "unknown";
+
+/** Ce que l'invité peut voir : tout, des bibliothèques entières, ou une sélection de titres. */
+export type ShareScope = "all" | "libraries" | "titles";
+
+/** Un film ou une série de la sélection d'un invité. */
+export interface ShareTitle {
+    type: "movie" | "series";
+    /** Identifiant TMDB d'un film, TVDB d'une série (le même que dans la médiathèque). */
+    id: number;
+    title: string;
+    year: number | null;
+}
+
+/** Titre tel que le rend le serveur : `available` dit si l'invité le voit réellement dans Jellyfin (null : inconnu). */
+export interface ShareTitleStatus extends ShareTitle {
+    available: boolean | null;
+}
 
 export interface GuestShare {
     id: number;
     name: string;
     /** Identifiant de connexion dans Jellyfin (ne change pas quand on renomme). */
     username: string;
-    /** Identifiants des bibliothèques visibles ; liste vide = toute la médiathèque. */
+    /** Identifiants des bibliothèques visibles (périmètre « libraries »). */
     libraries: string[];
+    scope: ShareScope;
+    /** Sélection de titres (périmètre « titles ») ; gardée même si on change de périmètre. */
+    titles: ShareTitleStatus[];
+    /** Renseigné quand ArrMada a coupé le compte par sécurité. */
+    blocked_reason: string | null;
     /** Débit maximum hors de la maison, en bit/s. */
     max_bitrate: number;
     /** Appareils connectés en même temps. */
@@ -61,12 +84,21 @@ export interface SharesOverview {
 
 export interface GuestShareInput {
     name?: string;
+    scope?: ShareScope;
     libraries?: string[];
+    /** Liste complète : elle remplace l'ancienne. */
+    titles?: ShareTitle[];
     max_bitrate?: number;
     max_sessions?: number;
     expires_at?: string | null;
     disabled?: boolean;
 }
+
+/**
+ * Réponse d'une création ou d'une modification. `sync: "pending"` : Jellyfin n'a
+ * pas tout appliqué (étiquettes), le serveur réessaie seul dans le quart d'heure.
+ */
+export type SyncedShare = GuestShare & { sync: "ok" | "pending" };
 
 /** Ce que le serveur ne rend qu'une fois : à montrer tout de suite, jamais à stocker. */
 export interface Invitation {
@@ -99,7 +131,7 @@ export function useTestPublicUrl() {
 
 export function useCreateShare() {
     const qc = useQueryClient();
-    return useMutation<Invitation & { share: GuestShare }, Error, GuestShareInput>({
+    return useMutation<Invitation & { share: SyncedShare }, Error, GuestShareInput>({
         mutationFn: (body) => apiFetch("/api/shares", { method: "POST", body: JSON.stringify(body) }),
         onSuccess: () => qc.invalidateQueries({ queryKey: SHARES_KEY }),
     });
@@ -107,7 +139,7 @@ export function useCreateShare() {
 
 export function useUpdateShare() {
     const qc = useQueryClient();
-    return useMutation<GuestShare, Error, { id: number } & GuestShareInput>({
+    return useMutation<SyncedShare, Error, { id: number } & GuestShareInput>({
         mutationFn: ({ id, ...body }) => apiFetch(`/api/shares/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
         onSuccess: () => qc.invalidateQueries({ queryKey: SHARES_KEY }),
     });
