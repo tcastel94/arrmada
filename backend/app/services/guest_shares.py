@@ -510,7 +510,9 @@ async def _retag(
 
     Comme un `rsync` : on compare l'état voulu à l'état réel et on n'écrit que
     les différences ; rejouable sans risque. Un échec sur une fiche n'arrête
-    pas les autres. Rend (tout appliqué ?, nombre de fiches étiquetées).
+    pas les autres. Rend (tout appliqué ?, nombre de fiches de la sélection
+    qui portent l'étiquette) : c'est ce nombre, et lui seul, que l'invité a le
+    droit de voir. Une étiquette qu'on n'a pas réussi à retirer n'y compte pas.
     `items` est tenu à jour au passage, pour servir à l'invité suivant.
     """
     tag = share_tag(share)
@@ -532,9 +534,13 @@ async def _retag(
                 logger.warning("Partages : étiquette de « %s » non appliquée (%s)",
                                share.name, exc.message)  # fmt: skip
             else:
+                if not still_there:
+                    # Fiche présente dans l'index lu à l'instant mais illisible :
+                    # rien n'a été fait, on ne le déclare pas « en ordre ».
+                    complete = False
                 has = want and still_there
                 item["tags"] = [t for t in item["tags"] if t != tag] + ([tag] if has else [])
-        tagged += has
+        tagged += has and want
     return complete, tagged
 
 
@@ -556,22 +562,29 @@ async def _measure(share: GuestShare, base: str, key: str, tagged: int) -> None:
     leaking = visible > tagged
     if leaking == bool(share.blocked_reason):
         return  # rien de neuf
-    share.blocked_reason = _LEAK_REASON if leaking else None
     if leaking:
+        # On note le blocage AVANT d'écrire : si l'écriture échoue, la passe
+        # suivante voit un compte qui devrait être coupé et réessaie.
+        share.blocked_reason = _LEAK_REASON
         logger.error(
             "Partages : « %s » voit %d titres pour %d partagés : compte coupé par sécurité",
             share.name, visible, tagged,
         )  # fmt: skip
-    else:
-        logger.info("Partages : la restriction de « %s » tient à nouveau, compte rouvert",
-                    share.name)  # fmt: skip
+    previous, share.blocked_reason = share.blocked_reason, _LEAK_REASON if leaking else None
     try:
         cut = guest_policy(share, set())["IsDisabled"]
         await ju.set_policy(base, key, user_id, {"IsDisabled": cut})
     except ju.JellyfinError as exc:
-        # La raison est notée : la passe suivante constatera l'écart et réessaiera.
         logger.warning("Partages : compte de « %s » pas encore mis à jour (%s)",
                        share.name, exc.message)  # fmt: skip
+        if not leaking:
+            # Réouverture ratée : on reste « bloqué », pour réessayer à la passe
+            # suivante plutôt que d'afficher un compte ouvert qui ne l'est pas.
+            share.blocked_reason = previous
+        return
+    if not leaking:
+        logger.info("Partages : la restriction de « %s » tient à nouveau, compte rouvert",
+                    share.name)  # fmt: skip
 
 
 async def sync_share(
@@ -830,6 +843,14 @@ async def maintain(db: AsyncSession) -> dict[str, int]:
         logger.warning("Partages : mise en conformité reportée (%s)", exc.message)
         return {**result, "pending": len(rows)}
     for share in rows:
+        try:
+            # Relue à l'instant : l'invité a pu être modifié ou supprimé pendant
+            # la passe, et rejouer son ancien état déferait ce changement.
+            await db.refresh(share)
+        except Exception:
+            continue  # supprimé entre-temps
+        if share_scope(share) != "titles":
+            continue
         jf_user = jf_users.get(share.jellyfin_user_id)
         if jf_user is None:
             result["pending"] += 1  # compte supprimé à la main : la page le signale

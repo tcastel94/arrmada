@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tant qu'aucun titre n'est choisi, l'invité ne voit rien (jamais tout) ; un titre pas encore dans Jellyfin est marqué « pas encore disponible » et apparaît tout seul une fois arrivé
 - **Rattrapage automatique toutes les 15 minutes** : film remplacé par une meilleure version, titre fraîchement téléchargé, écriture que Jellyfin avait refusée
 - **Garde-fou « Bloqué par sécurité »** : après chaque changement, ArrMada compte ce que le compte de l'invité voit réellement dans Jellyfin. S'il voit plus que sa sélection, son compte est coupé jusqu'à ce que ce soit corrigé
-- Serveur : `scope` et `titles` sur `POST /api/shares` et `PATCH /api/shares/{id}` ; les invités existants gardent leur périmètre. 33 tests serveur et 4 tests navigateur en plus
+- Serveur : `scope` et `titles` sur `POST /api/shares` et `PATCH /api/shares/{id}` ; les invités existants gardent leur périmètre. 38 tests serveur et 4 tests navigateur en plus
 
 #### Changed
 - ArrMada écrit des étiquettes `arrmada-invite-…` sur les fiches Jellyfin des titres partagés à l'unité (tes propres étiquettes ne sont pas touchées)

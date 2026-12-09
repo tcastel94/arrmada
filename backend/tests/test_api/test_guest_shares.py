@@ -1285,3 +1285,85 @@ async def test_scheduled_tick_runs_the_maintenance(
     monkeypatch.setattr(gs, "maintain", fake_maintain)
     await guest_shares_task._tick()
     assert calls == [1]
+
+
+# ── Corrections issues de la relecture du partage titre par titre ──
+
+
+async def test_failed_untag_cuts_the_account_until_fixed(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    await _patch(client, fake_jf, sid, titles=[DUNE, EXPANSE])
+    JF["fail_item_posts"] = {"mov-dune"}  # le retrait de l'étiquette de Dune échoue
+    r = await _patch(client, fake_jf, sid, titles=[EXPANSE])
+    # Dune reste visible alors qu'il n'est plus choisi : mieux vaut couper que le laisser voir.
+    assert r.json()["sync"] == "pending" and r.json()["state"] == "blocked"
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is True
+    JF["fail_item_posts"] = set()
+    assert await _maintain() == {"expired": 0, "synced": 1, "pending": 0}
+    assert _tagged() == {"ser-expanse"}
+    assert (await _items(client, fake_jf))[0]["state"] == "active"
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+
+
+async def test_item_that_cannot_be_read_is_not_reported_as_done(
+    client: AsyncClient, fake_jf: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+
+    async def gone(*args: Any) -> bool:
+        return False  # Jellyfin répond 404 à la lecture de la fiche
+
+    monkeypatch.setattr(ju, "set_item_tag", gone)
+    r = await _patch(client, fake_jf, sid, titles=[DUNE])
+    assert r.json()["sync"] == "pending" and _tagged() == set()
+    assert await _maintain() == {"expired": 0, "synced": 0, "pending": 1}
+
+
+async def test_failed_reopening_is_retried(
+    client: AsyncClient, fake_jf: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    JF["leak"] = True
+    await _patch(client, fake_jf, sid, titles=[DUNE])
+    JF["leak"] = False
+    real = ju.set_policy
+
+    async def broken(*args: Any) -> None:
+        raise ju.JellyfinError("http", "panne")
+
+    monkeypatch.setattr(ju, "set_policy", broken)
+    await _maintain()  # la fuite a cessé mais la réouverture échoue
+    listed = (await _items(client, fake_jf))[0]
+    assert listed["state"] == "blocked" and _jf_user("paul")["Policy"]["IsDisabled"] is True
+    monkeypatch.setattr(ju, "set_policy", real)
+    await _maintain()
+    assert (await _items(client, fake_jf))[0]["state"] == "active"
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+
+
+async def test_maintain_uses_fresh_rows(
+    client: AsyncClient, fake_jf: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid = await _titles_guest(client, fake_jf)
+    await _patch(client, fake_jf, sid, titles=[DUNE])
+    real = ju.list_libraries
+
+    async def slow_libraries(base: str, key: str) -> list[dict[str, str]]:
+        # Pendant la passe, le propriétaire repasse l'invité sur « tout ».
+        monkeypatch.setattr(ju, "list_libraries", real)
+        assert (await _patch(client, fake_jf, sid, scope="all")).status_code == 200
+        return await real(base, key)
+
+    monkeypatch.setattr(ju, "list_libraries", slow_libraries)
+    await _maintain()
+    p = _jf_user("paul")["Policy"]
+    assert p["AllowedTags"] == [] and _tagged() == set()  # la passe n'a pas rejoué l'ancien état
+
+
+async def test_client_index_accepts_lowercase_provider_keys(fake_jf: dict[str, str]) -> None:
+    JF["items"]["mov-up"]["ProviderIds"] = {"tmdb": "14160"}
+    JF["items"]["mov-x"] = _item("mov-x", "Movie", "Sans identifiant", "Imdb", "tt1", [])
+    items = {i["id"]: i for i in await ju.list_media_items(JF_URL, "j-key")}
+    assert items["mov-up"]["provider_id"] == "14160" and items["mov-x"]["provider_id"] == ""

@@ -191,7 +191,28 @@ de listes réutilisables entre invités.
     comptage pour un compte **désactivé**, un invité bloqué par sécurité ne
     se rouvrira pas tout seul (il faut le repasser sur un autre périmètre).
 
+  - l'écriture d'une étiquette renvoie à Jellyfin la fiche entière telle que
+    lue. À contrôler sur un film et une série après une première pose : les
+    acteurs, le titre de tri, l'ordre d'affichage sont-ils intacts ? Avec les
+    fichiers NFO activés, l'étiquette est aussi écrite dans le `.nfo`. Sur
+    une grosse série, l'écriture peut dépasser les 10 secondes accordées :
+    elle est alors rejouée à la passe suivante ;
+  - la mesure ne compte que les films et les séries, pas les épisodes, et ne
+    teste pas les accès directs par identifiant.
+
 À valider à la première utilisation réelle.
+
+Choix de prudence retenus après relecture : une étiquette qu'ArrMada ne
+parvient pas à **retirer** laisse l'invité voir un titre qu'on vient de lui
+ôter ; la mesure le détecte et coupe le compte jusqu'à ce que le retrait
+passe. Une fiche que Jellyfin refuse de rendre n'est jamais comptée comme
+traitée. Une réouverture qui échoue est retentée à chaque passe.
+
+Limites connues, non traitées : au-delà de 10 000 films et séries, l'index
+est tronqué ; une première sélection de plusieurs centaines de titres fait
+autant d'écritures à la suite (l'enregistrement peut prendre du temps) ; un
+compte verrouillé par Jellyfin puis bloqué par sécurité est rouvert quand le
+blocage est levé.
 
 ## Conséquences
 
