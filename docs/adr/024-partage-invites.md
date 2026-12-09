@@ -199,16 +199,24 @@ Limites : 500 titres propres par invité ; pas de choix par saison ou épisode.
     connus*, le plafond est ignoré sans erreur. La page l'affiche en
     avertissement quand aucun proxy n'est déclaré.
 
-  - pour le partage titre par titre : le filtrage par `AllowedTags` a été
-    lu dans le code de la branche master, pas observé sur une 10.10 ; la
-    lecture et l'écriture d'une fiche (`GET` puis `POST /Items/{id}`) avec
-    une clé API, et le comptage au nom de l'invité
-    (`GET /Items?userId=…&limit=0`), sont supposés. C'est la raison d'être
-    de la mesure : si le filtrage ne marche pas, le compte est coupé au lieu
-    de tout montrer. Reste un cas non couvert : si Jellyfin refuse le
-    comptage pour un compte **désactivé**, un invité bloqué par sécurité ne
-    se rouvrira pas tout seul (il faut le repasser sur un autre périmètre).
-
+  - pour le partage titre par titre, **vérifié depuis dans le code source
+    des versions 10.10.7 et 10.11.0** (après un premier essai réel où
+    l'invité ne voyait rien) :
+    - `GET /Items/{id}` ne rend une fiche qu'au nom d'un utilisateur : avec
+      une clé API seule il répond 404. ArrMada lit donc les fiches au nom
+      d'un compte administrateur actif (`userId`), retenu en mémoire ;
+    - `AllowedTags` existe en 10.10 et filtre bien les listes (films et
+      séries par leur étiquette, épisodes par celle de leur saison) ;
+    - poser une étiquette sur une série la recopie sur ses saisons et
+      épisodes existants ;
+    - le comptage au nom de l'invité (`GET /Items?userId=…&limit=0`) est
+      accepté avec une clé API.
+  - reste non observé : une **saison ajoutée après** le partage d'une série
+    reçoit-elle l'étiquette ? Sinon ses épisodes resteront invisibles de
+    l'invité, et la passe périodique ne le voit pas (la série, elle, est
+    déjà étiquetée) ; et si Jellyfin refuse le comptage pour un compte
+    **désactivé**, un invité bloqué par sécurité ne se rouvrira pas tout
+    seul (il faut le repasser sur un autre périmètre) ;
   - l'écriture d'une étiquette renvoie à Jellyfin la fiche entière telle que
     lue. À contrôler sur un film et une série après une première pose : les
     acteurs, le titre de tri, l'ordre d'affichage sont-ils intacts ? Avec les

@@ -274,6 +274,51 @@ async def list_media_items(base: str, key: str) -> list[dict[str, Any]]:
     return out
 
 
+# Jellyfin ne rend une fiche (`GET /Items/{id}`) qu'au nom d'un utilisateur :
+# avec une clé API seule il répond 404, même si la fiche existe (constaté sur
+# un vrai serveur, confirmé dans UserLibraryController en 10.10 et 10.11).
+# On lit donc au nom d'un administrateur, retenu ici pour ne pas le rechercher
+# à chaque fiche. Clé : (adresse, clé API) ; valeur : identifiant du compte.
+_readers: dict[tuple[str, str], str] = {}
+
+
+def forget_readers() -> None:
+    """Oublie les administrateurs retenus (tests, changement de serveur)."""
+    _readers.clear()
+
+
+async def _reader(base: str, key: str, *, refresh: bool = False) -> str:
+    """Identifiant d'un compte administrateur actif, au nom duquel lire les fiches."""
+    if refresh:
+        _readers.pop((base, key), None)
+    if (base, key) not in _readers:
+        for user in await list_users(base, key):
+            policy = user.get("Policy") or {}
+            if user.get("Id") and policy.get("IsAdministrator") and not policy.get("IsDisabled"):
+                _readers[(base, key)] = str(user["Id"])
+                break
+        else:
+            raise JellyfinError(
+                "http",
+                "Aucun compte administrateur actif dans Jellyfin : impossible de lire "
+                "les fiches pour le partage titre par titre.",
+            )
+    return _readers[(base, key)]
+
+
+async def _read_item(base: str, key: str, item_id: str) -> httpx.Response:
+    """Lit une fiche au nom d'un administrateur. Un 404 peut vouloir dire « fiche
+    disparue » ou « cet administrateur n'existe plus » : on le recherche une
+    fois à neuf avant de conclure."""
+    known = (base, key) in _readers
+    params = {"userId": await _reader(base, key)}
+    response = await _call("GET", base, key, f"/Items/{item_id}", params=params)
+    if response.status_code == 404 and known:
+        params = {"userId": await _reader(base, key, refresh=True)}
+        response = await _call("GET", base, key, f"/Items/{item_id}", params=params)
+    return response
+
+
 async def set_item_tag(base: str, key: str, item_id: str, tag: str, present: bool) -> bool:
     """Pose (`present=True`) ou retire UNE étiquette sur un film ou une série.
 
@@ -283,7 +328,7 @@ async def set_item_tag(base: str, key: str, item_id: str, tag: str, present: boo
     Rien n'est écrit si l'état est déjà le bon. `False` si l'élément n'existe
     plus (fichier remplacé ou supprimé entre-temps).
     """
-    current = await _call("GET", base, key, f"/Items/{item_id}")
+    current = await _read_item(base, key, item_id)
     if current.status_code == 404:
         return False
     item = _json(current)

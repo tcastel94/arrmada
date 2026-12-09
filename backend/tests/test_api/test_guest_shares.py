@@ -97,6 +97,7 @@ def _reset_jf() -> None:
         fail_item_posts=set(),  # éléments dont l'écriture répond 500
         leak=False,  # vrai : ce Jellyfin ignore AllowedTags (l'invité voit tout)
         count_error=False,  # vrai : la mesure de visibilité répond 500
+        item_readers=[],  # au nom de qui les fiches ont été lues
     )
 
 
@@ -172,6 +173,12 @@ def _jf_handle(request: httpx.Request) -> httpx.Response:
         if item_id not in items:
             return httpx.Response(404)
         if method == "GET":
+            # Comme le vrai Jellyfin (10.10 et 10.11) : une fiche ne se lit qu'au
+            # nom d'un utilisateur. Avec une clé API seule, il répond 404.
+            reader = users.get(request.url.params.get("userId", ""))
+            if reader is None:
+                return httpx.Response(404)
+            JF["item_readers"].append(reader["Name"])
             return httpx.Response(200, json=items[item_id])
         if method == "POST":
             if item_id in JF["fail_item_posts"]:
@@ -204,6 +211,7 @@ async def fake_jf(
 ) -> AsyncGenerator[dict[str, str], None]:
     """Faux Jellyfin déclaré comme service ; renvoie les en-têtes admin."""
     _reset_jf()
+    ju.forget_readers()
     gs.set_public_url(None)
     original = fake_arr.handle
 
@@ -1504,3 +1512,32 @@ async def test_list_routes_refuse_tv_tokens(client: AsyncClient, fake_jf: dict[s
     assert (
         await client.post("/api/shares/lists", json={"name": "x"}, headers=tv)
     ).status_code == 403
+
+
+# ── Constaté sur un vrai Jellyfin : une fiche ne se lit qu'au nom d'un utilisateur ──
+
+
+async def test_items_are_read_on_behalf_of_an_administrator(fake_jf: dict[str, str]) -> None:
+    assert await ju.set_item_tag(JF_URL, "j-key", "mov-dune", "t", True) is True
+    assert _tags("mov-dune") == ["famille", "t"]
+    assert set(JF["item_readers"]) == {"admin"}  # jamais au nom d'un invité
+    hits = JF["hits"]
+    await ju.set_item_tag(JF_URL, "j-key", "mov-up", "t", True)
+    assert JF["hits"] == hits + 2  # lecture + écriture : l'administrateur n'est cherché qu'une fois
+
+
+async def test_reader_is_found_again_when_the_administrator_changes(
+    fake_jf: dict[str, str],
+) -> None:
+    await ju.set_item_tag(JF_URL, "j-key", "mov-dune", "t", True)
+    # L'administrateur retenu est supprimé, un autre le remplace.
+    JF["users"]["u-boss"] = {**JF["users"].pop("u-admin"), "Id": "u-boss", "Name": "boss"}
+    assert await ju.set_item_tag(JF_URL, "j-key", "mov-up", "t", True) is True
+    assert _tags("mov-up") == ["t"] and JF["item_readers"][-1] == "boss"
+
+
+async def test_no_usable_administrator_is_an_explicit_error(fake_jf: dict[str, str]) -> None:
+    JF["users"]["u-admin"]["Policy"]["IsDisabled"] = True
+    with pytest.raises(ju.JellyfinError) as exc:
+        await ju.set_item_tag(JF_URL, "j-key", "mov-dune", "t", True)
+    assert "administrateur" in exc.value.message
