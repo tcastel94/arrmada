@@ -1,0 +1,755 @@
+"""Partages (ADR-024) : invités = comptes Jellyfin aux droits verrouillés."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import AsyncGenerator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.main import app
+from app.models.guest_share import GuestShare
+from app.services import guest_shares as gs
+from app.services import jellyfin_users as ju
+from app.services.devices import pairings
+from app.tasks import guest_shares_task
+from tests import fake_arr
+
+JF_URL = "http://jellyfin.test:8096"
+PUBLIC_HOST = "films.exemple.fr"
+
+# État du faux Jellyfin, remis à neuf par la fixture `fake_jf`.
+JF: dict[str, Any] = {}
+
+_DEFAULT_POLICY = {
+    "AuthenticationProviderId": "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
+    "PasswordResetProviderId": "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider",
+    "IsAdministrator": False,
+    "IsDisabled": False,
+    "IsHidden": False,
+    "EnableAllFolders": True,
+    "EnabledFolders": [],
+    "EnableContentDownloading": True,
+    "EnableContentDeletion": False,
+    "RemoteClientBitrateLimit": 0,
+    "MaxActiveSessions": 0,
+    "LoginAttemptsBeforeLockout": -1,
+}
+
+
+def _reset_jf() -> None:
+    JF.clear()
+    JF.update(
+        users={
+            "u-admin": {
+                "Id": "u-admin",
+                "Name": "admin",
+                "password": "admin-pw",
+                "LastActivityDate": "2026-12-08T20:00:00Z",
+                "Policy": {**_DEFAULT_POLICY, "IsAdministrator": True},
+            }
+        },
+        libraries=[
+            {"ItemId": "lib-movies", "Name": "Films", "CollectionType": "movies"},
+            {"ItemId": "lib-shows", "Name": "Séries", "CollectionType": "tvshows"},
+        ],
+        version="10.10.3",
+        server_id="srv-1",
+        public_server_id="srv-1",
+        down=False,
+        proxies=[],
+        policy_calls=0,
+        hits=0,
+        html=False,
+        seq=0,
+    )
+
+
+def _public_user(user: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in user.items() if k != "password"}
+
+
+def _jf_handle(request: httpx.Request) -> httpx.Response:
+    """Faux Jellyfin à état : comptes, droits, bibliothèques (API d'administration)."""
+    JF["hits"] += 1
+    if JF["down"]:
+        raise httpx.ConnectError("All connection attempts failed", request=request)
+    path, method = request.url.path, request.method
+    info = {"Version": JF["version"], "ServerName": "NAS"}
+    if path == "/System/Info/Public":
+        public = request.url.host == PUBLIC_HOST
+        return httpx.Response(
+            200, json={**info, "Id": JF["public_server_id"] if public else JF["server_id"]}
+        )
+    if request.headers.get("Authorization") != 'MediaBrowser Token="j-key"':
+        return httpx.Response(401)
+    if JF["html"]:  # un proxy ou une page de maintenance répond à la place de Jellyfin
+        return httpx.Response(200, text="<html>Maintenance</html>")
+    body = json.loads(request.content or b"{}")
+    users = JF["users"]
+    if path == "/System/Info":
+        return httpx.Response(200, json={**info, "Id": JF["server_id"]})
+    if path == "/System/Configuration/network":
+        return httpx.Response(200, json={"KnownProxies": JF["proxies"]})
+    if path == "/Library/VirtualFolders":
+        return httpx.Response(200, json=JF["libraries"])
+    if path == "/Users" and method == "GET":
+        return httpx.Response(200, json=[_public_user(u) for u in users.values()])
+    if path == "/Users/New" and method == "POST":
+        if any(u["Name"].lower() == body["Name"].lower() for u in users.values()):
+            return httpx.Response(400, text="A user with that name already exists.")
+        JF["seq"] += 1
+        uid = f"u-{JF['seq']}"
+        users[uid] = {
+            "Id": uid,
+            "Name": body["Name"],
+            "password": body.get("Password"),
+            "LastActivityDate": None,
+            "Policy": dict(_DEFAULT_POLICY),
+        }
+        return httpx.Response(200, json=_public_user(users[uid]))
+    if path == "/Users/Password" and method == "POST":
+        uid = request.url.params.get("userId", "")
+        if uid not in users:
+            return httpx.Response(404)
+        users[uid]["password"] = body["NewPw"]
+        return httpx.Response(204)
+    m = re.fullmatch(r"/Users/([^/]+)(/Policy)?", path)
+    if m:
+        uid = m.group(1)
+        if uid not in users:
+            return httpx.Response(404)
+        if m.group(2) and method == "POST":
+            JF["policy_calls"] += 1
+            users[uid]["Policy"] = body  # remplacée en entier, comme le vrai Jellyfin
+            return httpx.Response(204)
+        if method == "DELETE":
+            del users[uid]
+            return httpx.Response(204)
+        if method == "GET":
+            return httpx.Response(200, json=_public_user(users[uid]))
+    return httpx.Response(404, json={"message": f"route inconnue : {method} {path}"})
+
+
+@pytest.fixture
+async def fake_jf(
+    client: AsyncClient, arr_stack: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> AsyncGenerator[dict[str, str], None]:
+    """Faux Jellyfin déclaré comme service ; renvoie les en-têtes admin."""
+    _reset_jf()
+    gs.set_public_url(None)
+    original = fake_arr.handle
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host in ("jellyfin.test", PUBLIC_HOST):
+            return _jf_handle(request)
+        return original(request)
+
+    monkeypatch.setattr(fake_arr, "handle", handle)
+    svc = {"name": "Jellyfin", "type": "jellyfin", "url": JF_URL, "api_key": "j-key"}
+    assert (await client.post("/api/services", json=svc, headers=arr_stack)).status_code == 201
+    yield arr_stack
+    gs.set_public_url(None)
+
+
+async def _tv(client: AsyncClient, admin: dict[str, str]) -> dict[str, str]:
+    """Appaire une TV et renvoie son en-tête de jeton."""
+    pairings.clear()
+    start = (
+        await client.post("/api/devices/pair/start", json={"platform": "ArrMada Android TV"})
+    ).json()
+    body = {"user_code": start["user_code"], "name": "Shield Salon", "room": "salon"}
+    assert (
+        await client.post("/api/devices/pair/confirm", json=body, headers=admin)
+    ).status_code == 200
+    poll = (
+        await client.post("/api/devices/pair/poll", json={"device_code": start["device_code"]})
+    ).json()
+    return {"X-Device-Token": poll["token"]}
+
+
+# ── Client d'administration Jellyfin ────────────────────────────
+
+
+async def test_client_creates_user_and_sends_whole_policy(fake_jf: dict[str, str]) -> None:
+    uid = await ju.create_user(JF_URL, "j-key", "mamie", "secret-pw")
+    await ju.set_policy(JF_URL, "j-key", uid, {"MaxActiveSessions": 2})
+    policy = JF["users"][uid]["Policy"]
+    assert policy["MaxActiveSessions"] == 2
+    assert policy["AuthenticationProviderId"]  # champ d'origine conservé
+    assert JF["users"][uid]["password"] == "secret-pw"
+
+
+async def test_client_set_password(fake_jf: dict[str, str]) -> None:
+    uid = await ju.create_user(JF_URL, "j-key", "paul", "ancien")
+    await ju.set_password(JF_URL, "j-key", uid, "nouveau")
+    assert JF["users"][uid]["password"] == "nouveau"
+
+
+async def test_client_refuses_old_jellyfin(fake_jf: dict[str, str]) -> None:
+    JF["version"] = "10.9.11"
+    with pytest.raises(ju.JellyfinError) as exc:
+        await ju.server_info(JF_URL, "j-key")
+    assert exc.value.kind == "version"
+
+
+async def test_client_wrong_key_is_auth_error(fake_jf: dict[str, str]) -> None:
+    with pytest.raises(ju.JellyfinError) as exc:
+        await ju.list_users(JF_URL, "mauvaise")
+    assert exc.value.kind == "auth"
+
+
+async def test_client_unreachable(fake_jf: dict[str, str]) -> None:
+    JF["down"] = True
+    with pytest.raises(ju.JellyfinError) as exc:
+        await ju.list_libraries(JF_URL, "j-key")
+    assert exc.value.kind == "unreachable"
+
+
+async def test_client_missing_user(fake_jf: dict[str, str]) -> None:
+    assert await ju.delete_user(JF_URL, "j-key", "inconnu") is False
+    with pytest.raises(ju.JellyfinError) as exc:
+        await ju.set_policy(JF_URL, "j-key", "inconnu", {"IsDisabled": True})
+    assert exc.value.kind == "missing"
+
+
+async def test_client_libraries_and_proxies(fake_jf: dict[str, str]) -> None:
+    assert await ju.list_libraries(JF_URL, "j-key") == [
+        {"id": "lib-movies", "name": "Films", "type": "movies"},
+        {"id": "lib-shows", "name": "Séries", "type": "tvshows"},
+    ]
+    assert await ju.known_proxies(JF_URL, "j-key") == []
+    JF["down"] = True
+    assert await ju.known_proxies(JF_URL, "j-key") is None
+
+
+# ── Adresse publique de Jellyfin ────────────────────────────────
+
+
+async def test_public_url_must_be_https(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    for url in ("http://films.exemple.fr", "films.exemple.fr", "https://", "ftp://x.fr"):
+        r = await client.put("/api/shares/public-url", json={"url": url}, headers=fake_jf)
+        assert r.status_code == 422, url
+        assert "https://" in r.json()["detail"]
+    assert gs.get_public_url() is None
+
+
+async def test_public_url_keeps_subpath_and_strips_slash(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    r = await client.put(
+        "/api/shares/public-url",
+        json={"url": " https://nas.exemple.fr/jellyfin/ "},
+        headers=fake_jf,
+    )
+    assert r.json() == {"public_url": "https://nas.exemple.fr/jellyfin"}
+    assert gs.get_public_url() == "https://nas.exemple.fr/jellyfin"
+    r = await client.put("/api/shares/public-url", json={"url": ""}, headers=fake_jf)
+    assert r.json() == {"public_url": None}
+
+
+async def test_public_url_test_compares_server_id(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    body = (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()
+    assert body["ok"] is False  # aucune adresse enregistrée
+    url = f"https://{PUBLIC_HOST}"
+    await client.put("/api/shares/public-url", json={"url": url}, headers=fake_jf)
+    assert (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()["ok"] is True
+    JF["public_server_id"] = "autre"
+    body = (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()
+    assert body["ok"] is False and "ce n'est pas ton Jellyfin" in body["message"]
+    JF["down"] = True
+    body = (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()
+    assert body["ok"] is False and body["message"]
+
+
+async def test_shares_routes_refuse_tv_tokens(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    tv = await _tv(client, fake_jf)
+    r = await client.put("/api/shares/public-url", json={"url": None}, headers=tv)
+    assert r.status_code == 403
+    assert (await client.put("/api/shares/public-url", json={"url": None})).status_code == 401
+
+
+# ── Invités ─────────────────────────────────────────────────────
+
+PAST = "2026-01-01T00:00:00+00:00"
+
+
+async def _session() -> AsyncSession:
+    """Session sur la base des tests (celle que la conftest branche sur l'appli)."""
+    async for db in app.dependency_overrides[get_db]():
+        return db
+    raise AssertionError("pas de session de test")
+
+
+async def _ready(client: AsyncClient, h: dict[str, str]) -> None:
+    url = f"https://{PUBLIC_HOST}"
+    assert (
+        await client.put("/api/shares/public-url", json={"url": url}, headers=h)
+    ).status_code == 200
+
+
+async def _invite(client: AsyncClient, h: dict[str, str], **data: Any) -> dict[str, Any]:
+    r = await client.post("/api/shares", json={"name": "Paul", **data}, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _jf_user(username: str) -> dict[str, Any]:
+    return next(u for u in JF["users"].values() if u["Name"] == username)
+
+
+async def _items(client: AsyncClient, h: dict[str, str]) -> list[dict[str, Any]]:
+    return (await client.get("/api/shares", headers=h)).json()["items"]
+
+
+async def test_create_guest_locks_down_the_jellyfin_account(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    body = await _invite(client, fake_jf, name="Mamie Élise", libraries=["lib-movies"])
+    share = body["share"]
+    assert share["username"] == "mamieelise" and share["state"] == "active"
+    assert share["name"] == "Mamie Élise" and share["libraries"] == ["lib-movies"]
+    assert re.fullmatch(r"([a-z2-9]{4}-){3}[a-z2-9]{4}", body["password"])
+    assert body["invitation"] == (
+        "Salut ! Pour regarder mes films et séries :\n"
+        "1. Installe l'appli « Jellyfin » sur ta TV, ton téléphone ou ta tablette.\n"
+        f"2. Serveur : https://{PUBLIC_HOST}\n"
+        "3. Identifiant : mamieelise\n"
+        f"4. Mot de passe : {body['password']}"
+    )
+    user = _jf_user("mamieelise")
+    p = user["Policy"]
+    assert user["password"] == body["password"]
+    for right in (
+        "IsAdministrator",
+        "EnableContentDownloading",
+        "EnableContentDeletion",
+        "EnableMediaConversion",
+        "EnableRemoteControlOfOtherUsers",
+        "EnableSharedDeviceControl",
+        "EnableLiveTvManagement",
+        "EnableCollectionManagement",
+        "EnableSubtitleManagement",
+        "EnablePublicSharing",
+    ):
+        assert p[right] is False, right
+    assert p["SyncPlayAccess"] == "None" and p["IsHidden"] is True
+    assert p["EnableRemoteAccess"] is True and p["EnableMediaPlayback"] is True
+    assert p["EnableAllFolders"] is False and p["EnabledFolders"] == ["lib-movies"]
+    assert p["RemoteClientBitrateLimit"] == 8_000_000 and p["MaxActiveSessions"] == 2
+    assert p["LoginAttemptsBeforeLockout"] == 5 and p["IsDisabled"] is False
+    assert p["AuthenticationProviderId"]  # politique renvoyée en entier
+
+
+async def test_overview_shape(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    JF["users"]["u-1"]["LastActivityDate"] = "2026-12-08T21:30:00Z"
+    body = (await client.get("/api/shares", headers=fake_jf)).json()
+    assert body["public_url"] == f"https://{PUBLIC_HOST}"
+    assert body["jellyfin"] == {
+        "configured": True,
+        "reachable": True,
+        "version": "10.10.3",
+        "error": None,
+        "known_proxies": False,
+    }
+    assert body["libraries"] == [
+        {"id": "lib-movies", "name": "Films", "type": "movies"},
+        {"id": "lib-shows", "name": "Séries", "type": "tvshows"},
+    ]
+    assert body["max_guests"] == 10
+    assert body["defaults"] == {"max_bitrate": 8_000_000, "max_sessions": 2}
+    (item,) = body["items"]
+    assert item["username"] == "paul" and item["libraries"] == []
+    assert item["last_activity"] == "2026-12-08T21:30:00Z" and item["expires_at"] is None
+    assert item["disabled"] is False and item["state"] == "active" and item["created_at"]
+    JF["proxies"] = ["172.18.0.2"]
+    body = (await client.get("/api/shares", headers=fake_jf)).json()
+    assert body["jellyfin"]["known_proxies"] is True
+
+
+async def test_password_is_never_stored_or_listed(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    pw = (await _invite(client, fake_jf))["password"]
+    assert pw not in (await client.get("/api/shares", headers=fake_jf)).text
+    db = await _session()
+    row = (await db.execute(select(GuestShare))).scalars().one()
+    assert pw not in repr(vars(row))
+
+
+async def test_create_refused_without_public_url(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    r = await client.post("/api/shares", json={"name": "Paul"}, headers=fake_jf)
+    assert r.status_code == 409 and "adresse" in r.json()["detail"].lower()
+    assert set(JF["users"]) == {"u-admin"}
+
+
+async def test_limit_of_ten_guests(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    for i in range(10):
+        await _invite(client, fake_jf, name=f"Invité {i}")
+    r = await client.post("/api/shares", json={"name": "De trop"}, headers=fake_jf)
+    assert r.status_code == 409 and "10" in r.json()["detail"]
+    assert len(JF["users"]) == 11  # admin + 10, pas de 11e compte
+
+
+async def test_username_fallback_and_suffix(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    names = [
+        (await _invite(client, fake_jf, name=n))["share"]["username"]
+        for n in ("🎬", "日本", "Admin", "Paul", "paul")
+    ]
+    assert names == ["invite", "invite2", "admin2", "paul", "paul2"]
+
+
+def test_slug_username_is_bounded() -> None:
+    assert gs.slug_username("Jean-François de la Très Longue Lignée", set()) == (
+        "jeanfrancoisdelatreslong"
+    )
+    assert gs.slug_username("Zoé", {"ZOE"}) == "zoe2"
+
+
+async def test_validation(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    for bad in (
+        {"name": "   "},
+        {"name": "x" * 41},
+        {"max_bitrate": 500},
+        {"max_bitrate": "vite"},
+        {"max_sessions": 0},
+        {"max_sessions": 7},
+        {"libraries": ["lib-inconnue"]},
+        {"libraries": "lib-movies"},
+        {"expires_at": "demain"},
+        {"disabled": "oui"},
+    ):
+        r = await client.post("/api/shares", json={"name": "Paul", **bad}, headers=fake_jf)
+        assert r.status_code == 422, bad
+    assert set(JF["users"]) == {"u-admin"}
+
+
+async def test_db_failure_removes_the_jellyfin_account(
+    client: AsyncClient, fake_jf: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _ready(client, fake_jf)
+
+    async def boom(self: AsyncSession) -> None:
+        raise RuntimeError("disque plein")
+
+    monkeypatch.setattr(AsyncSession, "commit", boom)
+    with pytest.raises(RuntimeError):
+        await gs.create(await _session(), {"name": "Paul"})
+    assert set(JF["users"]) == {"u-admin"}  # pas de compte orphelin
+
+
+async def test_update_reapplies_policy(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf, libraries=["lib-movies"]))["share"]
+    patch = {
+        "name": "Paulo",
+        "libraries": [],
+        "max_bitrate": 20_000_000,
+        "max_sessions": 3,
+        "disabled": True,
+    }
+    r = await client.patch(f"/api/shares/{share['id']}", json=patch, headers=fake_jf)
+    assert r.status_code == 200
+    updated = r.json()
+    assert updated["name"] == "Paulo" and updated["username"] == "paul"
+    assert updated["state"] == "suspended"
+    p = _jf_user("paul")["Policy"]
+    assert p["EnableAllFolders"] is True and p["EnabledFolders"] == []
+    assert p["RemoteClientBitrateLimit"] == 20_000_000 and p["MaxActiveSessions"] == 3
+    assert p["IsDisabled"] is True
+    r = await client.patch(f"/api/shares/{share['id']}", json={"disabled": False}, headers=fake_jf)
+    assert r.json()["state"] == "active" and _jf_user("paul")["Policy"]["IsDisabled"] is False
+    r = await client.patch(f"/api/shares/{share['id']}", json={"max_sessions": 9}, headers=fake_jf)
+    assert r.status_code == 422
+    assert (await client.patch("/api/shares/999", json={}, headers=fake_jf)).status_code == 404
+
+
+async def test_reset_password_changes_it_once(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    created = await _invite(client, fake_jf)
+    r = await client.post(f"/api/shares/{created['share']['id']}/password", headers=fake_jf)
+    assert r.status_code == 200
+    new = r.json()["password"]
+    assert new != created["password"] and _jf_user("paul")["password"] == new
+    assert new in r.json()["invitation"] and "paul" in r.json()["invitation"]
+    assert new not in (await client.get("/api/shares", headers=fake_jf)).text
+    assert (await client.post("/api/shares/999/password", headers=fake_jf)).status_code == 404
+
+
+async def test_delete_removes_account_and_row(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    r = await client.delete(f"/api/shares/{share['id']}", headers=fake_jf)
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert set(JF["users"]) == {"u-admin"} and await _items(client, fake_jf) == []
+    assert (await client.delete(f"/api/shares/{share['id']}", headers=fake_jf)).status_code == 404
+
+
+async def test_delete_when_account_already_gone(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    del JF["users"]["u-1"]
+    assert (await client.delete(f"/api/shares/{share['id']}", headers=fake_jf)).status_code == 200
+    assert await _items(client, fake_jf) == []
+
+
+async def test_delete_keeps_row_when_jellyfin_is_down(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    JF["down"] = True
+    r = await client.delete(f"/api/shares/{share['id']}", headers=fake_jf)
+    assert r.status_code == 502  # sinon le compte resterait actif sans plus apparaître ici
+    JF["down"] = False
+    assert len(await _items(client, fake_jf)) == 1
+
+
+async def test_missing_account_state_and_conflict(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    del JF["users"]["u-1"]
+    assert (await _items(client, fake_jf))[0]["state"] == "missing"
+    r = await client.patch(f"/api/shares/{share['id']}", json={"max_sessions": 3}, headers=fake_jf)
+    assert r.status_code == 409 and "Jellyfin" in r.json()["detail"]
+    r = await client.post(f"/api/shares/{share['id']}/password", headers=fake_jf)
+    assert r.status_code == 409
+
+
+async def test_admin_account_is_never_touched(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    before = json.dumps(JF["users"]["u-admin"], sort_keys=True)
+    share = (await _invite(client, fake_jf, name="Admin"))["share"]
+    await client.patch(f"/api/shares/{share['id']}", json={"disabled": True}, headers=fake_jf)
+    await client.post(f"/api/shares/{share['id']}/password", headers=fake_jf)
+    await client.delete(f"/api/shares/{share['id']}", headers=fake_jf)
+    assert json.dumps(JF["users"]["u-admin"], sort_keys=True) == before
+
+
+async def test_jellyfin_errors_are_actionable(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    JF["version"] = "10.9.11"
+    r = await client.post("/api/shares", json={"name": "Paul"}, headers=fake_jf)
+    assert r.status_code == 409 and "10.10" in r.json()["detail"]
+    JF["version"], JF["down"] = "10.10.3", True
+    r = await client.post("/api/shares", json={"name": "Paul"}, headers=fake_jf)
+    assert r.status_code == 502 and "ne répond pas" in r.json()["detail"]
+
+
+async def test_guest_routes_refuse_tv_tokens(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    tv = await _tv(client, fake_jf)
+    assert (await client.get("/api/shares", headers=tv)).status_code == 403
+    assert (await client.post("/api/shares", json={"name": "X"}, headers=tv)).status_code == 403
+
+
+# Cas limites (« Review Focus » du plan)
+
+
+async def test_overview_survives_jellyfin_down(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    JF["down"] = True
+    r = await client.get("/api/shares", headers=fake_jf)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["jellyfin"]["reachable"] is False and body["jellyfin"]["error"]
+    assert body["libraries"] == []
+    assert [i["state"] for i in body["items"]] == ["unknown"]
+
+
+async def test_overview_without_jellyfin_service(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    body = (await client.get("/api/shares", headers=auth_headers)).json()
+    assert body["jellyfin"]["configured"] is False and body["jellyfin"]["error"]
+    assert body["items"] == []
+
+
+async def test_removed_library_never_widens_access(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf, libraries=["lib-movies"]))["share"]
+    JF["libraries"] = [lib for lib in JF["libraries"] if lib["ItemId"] != "lib-movies"]
+    r = await client.patch(f"/api/shares/{share['id']}", json={"max_sessions": 3}, headers=fake_jf)
+    assert r.status_code == 200
+    p = _jf_user("paul")["Policy"]
+    assert p["EnableAllFolders"] is False and p["EnabledFolders"] == []
+
+
+def test_is_expired_naive_and_aware() -> None:
+    past = datetime(2026, 1, 1)
+    assert gs.is_expired(GuestShare(expires_at=past))
+    assert gs.is_expired(GuestShare(expires_at=past.replace(tzinfo=UTC)))
+    assert not gs.is_expired(GuestShare(expires_at=None))
+    soon = datetime.now(UTC) + timedelta(hours=1)
+    assert not gs.is_expired(GuestShare(expires_at=soon))
+    assert not gs.is_expired(GuestShare(expires_at=soon.replace(tzinfo=None)))
+
+
+async def test_extending_expiry_reactivates(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf, expires_at=PAST))["share"]
+    assert share["state"] == "expired" and _jf_user("paul")["Policy"]["IsDisabled"] is True
+    url = f"/api/shares/{share['id']}"
+    r = await client.patch(url, json={"expires_at": None}, headers=fake_jf)
+    assert r.json()["state"] == "active" and r.json()["expires_at"] is None
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+    # Suspendu à la main ET expiré : repousser la date ne le réactive pas.
+    await client.patch(url, json={"expires_at": PAST, "disabled": True}, headers=fake_jf)
+    r = await client.patch(url, json={"expires_at": None}, headers=fake_jf)
+    assert r.json()["state"] == "suspended"
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is True
+
+
+# ── Expiration automatique ──────────────────────────────────────
+
+
+async def test_expiry_task_disables_only_expired_guests(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf, name="Paul")
+    await _invite(client, fake_jf, name="Léa")
+    db = await _session()
+    # La date passe pendant que personne ne regarde : écrite en base, sans PATCH.
+    row = (
+        (await db.execute(select(GuestShare).where(GuestShare.jellyfin_username == "paul")))
+        .scalars()
+        .one()
+    )
+    row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db.commit()
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+
+    assert await gs.enforce_expiry(await _session()) == 1
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is True
+    assert _jf_user("lea")["Policy"]["IsDisabled"] is False
+    calls = JF["policy_calls"]
+    assert await gs.enforce_expiry(await _session()) == 0  # déjà coupé : rien à écrire
+    assert JF["policy_calls"] == calls
+    states = {i["username"]: i["state"] for i in await _items(client, fake_jf)}
+    assert states == {"paul": "expired", "lea": "active"}
+
+
+async def test_expiry_task_survives_jellyfin_down_and_missing_account(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf, name="Paul", expires_at=PAST)
+    await _invite(client, fake_jf, name="Léa", expires_at=PAST)
+    _jf_user("lea")["Policy"]["IsDisabled"] = False  # réactivée à la main dans Jellyfin
+    del JF["users"]["u-1"]  # et Paul supprimé à la main
+    assert await gs.enforce_expiry(await _session()) == 1  # Léa recoupée, Paul ignoré
+    JF["down"] = True
+    assert await gs.enforce_expiry(await _session()) == 0  # pas d'exception
+
+
+async def test_expiry_task_makes_no_call_without_expired_guest(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    hits = JF["hits"]
+    assert await gs.enforce_expiry(await _session()) == 0
+    assert JF["hits"] == hits  # Jellyfin n'est même pas interrogé
+
+
+def test_expiry_job_is_registered() -> None:
+    scheduler = AsyncIOScheduler()
+    guest_shares_task.register(scheduler)
+    job = scheduler.get_job("guest_shares_expiry")
+    assert job is not None and job.trigger.interval == timedelta(minutes=15)
+
+
+# ── Corrections issues de la relecture finale ───────────────────
+
+
+async def test_expiry_with_offset_is_stored_as_the_same_instant(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    """SQLite oublie le fuseau : on convertit en UTC avant d'écrire, sinon
+    23:59 à UTC+5 serait relu comme 23:59 UTC (5 h d'accès en trop)."""
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf, expires_at="2030-12-15T23:59:59+05:00"))["share"]
+    assert share["expires_at"] == "2030-12-15T18:59:59+00:00"
+    assert (await _items(client, fake_jf))[0]["expires_at"] == "2030-12-15T18:59:59+00:00"
+
+
+async def test_overview_survives_a_non_json_answer(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    JF["html"] = True
+    r = await client.get("/api/shares", headers=fake_jf)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["jellyfin"]["reachable"] is False and "Jellyfin" in body["jellyfin"]["error"]
+    assert [i["state"] for i in body["items"]] == ["unknown"]
+    r = await client.post("/api/shares", json={"name": "Léa"}, headers=fake_jf)
+    assert r.status_code == 502
+
+
+async def test_account_locked_by_jellyfin_is_shown_and_can_be_unlocked(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    """Après 5 mots de passe faux, Jellyfin désactive le compte de lui-même :
+    ArrMada ne doit pas continuer d'afficher « Actif »."""
+    await _ready(client, fake_jf)
+    share = (await _invite(client, fake_jf))["share"]
+    _jf_user("paul")["Policy"]["IsDisabled"] = True
+    assert (await _items(client, fake_jf))[0]["state"] == "locked"
+    r = await client.patch(f"/api/shares/{share['id']}", json={"disabled": False}, headers=fake_jf)
+    assert r.status_code == 200
+    assert _jf_user("paul")["Policy"]["IsDisabled"] is False
+    assert (await _items(client, fake_jf))[0]["state"] == "active"
+
+
+async def test_unlisted_rights_are_closed_too(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    await _ready(client, fake_jf)
+    await _invite(client, fake_jf)
+    p = _jf_user("paul")["Policy"]
+    assert p["EnableAllChannels"] is False and p["EnabledChannels"] == []
+    assert p["EnableSyncTranscoding"] is False
+
+
+async def test_policy_failure_removes_the_jellyfin_account(
+    client: AsyncClient, fake_jf: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _ready(client, fake_jf)
+
+    async def refuse(*_a: Any, **_k: Any) -> None:
+        raise ju.JellyfinError("http", "Jellyfin a refusé la demande (erreur 500).")
+
+    monkeypatch.setattr(ju, "set_policy", refuse)
+    r = await client.post("/api/shares", json={"name": "Paul"}, headers=fake_jf)
+    assert r.status_code == 502
+    assert set(JF["users"]) == {"u-admin"}  # jamais de compte aux droits par défaut
+    assert await _items(client, fake_jf) == []

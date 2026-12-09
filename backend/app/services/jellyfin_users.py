@@ -1,0 +1,220 @@
+"""API d'administration de Jellyfin : comptes, droits, bibliothèques (ADR-024).
+
+Module volontairement mince : il ne fait que parler HTTP à Jellyfin et
+traduire ses refus en `JellyfinError` lisibles. Toute la logique des
+partages (qui a droit à quoi) vit dans `guest_shares.py`.
+
+Analogie infra : c'est le « useradd / usermod / userdel » de Jellyfin,
+appelé par un script d'orchestration qui, lui, décide des droits.
+
+Chemins vérifiés dans le code source de Jellyfin (UserController, branche
+master, 12/2026) : `POST /Users/New`, `GET /Users/{id}`,
+`POST /Users/{id}/Policy` (204, politique complète, 404 si le compte
+n'existe pas). Le changement de mot de passe (`POST /Users/Password?userId=`)
+n'a pas pu être confirmé dans la doc : on retombe sur l'ancien chemin
+`POST /Users/{id}/Password` si le premier répond 404 ou 405.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from app.services import jellyfin
+
+MIN_VERSION = (10, 10)
+_TIMEOUT = 10
+
+_AUTH_MESSAGE = (
+    "La clé API Jellyfin n'a pas les droits d'administration : recrée-la dans "
+    "Jellyfin › Tableau de bord › Clés API, puis mets-la à jour dans Réglages › Services."
+)
+
+
+class JellyfinError(Exception):
+    """Refus ou panne de Jellyfin, avec un message prêt à afficher.
+
+    `kind` : `unreachable` (pas de réponse), `auth` (clé refusée), `version`
+    (Jellyfin trop ancien), `missing` (compte introuvable), `http` (autre).
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+
+async def _call(
+    method: str,
+    base: str,
+    key: str | None,
+    path: str,
+    *,
+    json: Any = None,
+    params: dict[str, str] | None = None,
+) -> httpx.Response:
+    """Un appel à Jellyfin. Les 404 sont rendus tels quels : à l'appelant de trancher."""
+    headers = jellyfin.auth_header(key) if key else {}
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            response = await client.request(
+                method, f"{base}{path}", headers=headers, json=json, params=params
+            )
+    except httpx.HTTPError as exc:
+        raise JellyfinError(
+            "unreachable",
+            f"Jellyfin ne répond pas ({base}) : vérifie qu'il est démarré.",
+        ) from exc
+    if response.status_code in (401, 403):
+        raise JellyfinError("auth", _AUTH_MESSAGE)
+    if response.status_code >= 400 and response.status_code != 404:
+        raise JellyfinError(
+            "http", f"Jellyfin a refusé la demande (erreur {response.status_code})."
+        )
+    return response
+
+
+def _json(response: httpx.Response) -> Any:
+    """Corps JSON de la réponse. Une page HTML servie avec un code 200 (proxy,
+    page de maintenance, mauvaise adresse) devient une erreur lisible plutôt
+    qu'un plantage."""
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise JellyfinError(
+            "http",
+            "Jellyfin a répondu autre chose que prévu : vérifie son adresse dans "
+            "Réglages › Services.",
+        ) from exc
+
+
+def _info(data: Any) -> dict[str, str]:
+    if not isinstance(data, dict):
+        data = {}
+    return {
+        "id": str(data.get("Id") or ""),
+        "version": str(data.get("Version") or ""),
+        "name": str(data.get("ServerName") or ""),
+    }
+
+
+def _list(response: httpx.Response) -> list[dict[str, Any]]:
+    """Liste d'objets attendue ; tout autre contenu est ignoré."""
+    data = _json(response)
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+
+def _not_found(what: str) -> JellyfinError:
+    return JellyfinError("http", f"Jellyfin ne connaît pas cette adresse ({what}).")
+
+
+async def server_info(base: str, key: str) -> dict[str, str]:
+    """Identité du serveur ; refuse un Jellyfin antérieur à 10.10."""
+    response = await _call("GET", base, key, "/System/Info")
+    if response.status_code == 404:
+        raise _not_found("/System/Info")
+    info = _info(_json(response))
+    if jellyfin._version(info["version"]) < MIN_VERSION:
+        raise JellyfinError(
+            "version",
+            f"Jellyfin {info['version'] or 'inconnu'} est trop ancien pour les partages : "
+            "il faut la version 10.10 ou plus récente.",
+        )
+    return info
+
+
+async def public_info(url: str) -> dict[str, str]:
+    """Identité annoncée sans clé à l'adresse donnée (test de l'adresse publique)."""
+    response = await _call("GET", url, None, "/System/Info/Public")
+    if response.status_code == 404:
+        raise _not_found("/System/Info/Public")
+    return _info(_json(response))
+
+
+async def list_libraries(base: str, key: str) -> list[dict[str, str]]:
+    response = await _call("GET", base, key, "/Library/VirtualFolders")
+    if response.status_code == 404:
+        raise _not_found("/Library/VirtualFolders")
+    return [
+        {
+            "id": str(folder.get("ItemId") or ""),
+            "name": str(folder.get("Name") or ""),
+            "type": str(folder.get("CollectionType") or ""),
+        }
+        for folder in _list(response)
+        if folder.get("ItemId")
+    ]
+
+
+async def list_users(base: str, key: str) -> list[dict[str, Any]]:
+    response = await _call("GET", base, key, "/Users")
+    if response.status_code == 404:
+        raise _not_found("/Users")
+    return _list(response)
+
+
+async def create_user(base: str, key: str, name: str, password: str) -> str:
+    """Crée le compte et rend son identifiant Jellyfin."""
+    response = await _call(
+        "POST", base, key, "/Users/New", json={"Name": name, "Password": password}
+    )
+    if response.status_code == 404:
+        raise _not_found("/Users/New")
+    data = _json(response)
+    if not isinstance(data, dict) or not data.get("Id"):
+        raise JellyfinError("http", "Jellyfin n'a pas rendu l'identifiant du compte créé.")
+    return str(data["Id"])
+
+
+async def set_policy(base: str, key: str, user_id: str, changes: dict[str, Any]) -> None:
+    """Applique des droits. Jellyfin n'accepte que la politique ENTIÈRE :
+    on lit la courante, on y pose nos valeurs, on renvoie le tout."""
+    current = await _call("GET", base, key, f"/Users/{user_id}")
+    if current.status_code == 404:
+        raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.")
+    user = _json(current)
+    policy = {**((user.get("Policy") if isinstance(user, dict) else None) or {}), **changes}
+    response = await _call("POST", base, key, f"/Users/{user_id}/Policy", json=policy)
+    if response.status_code == 404:
+        raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.")
+
+
+async def set_password(base: str, key: str, user_id: str, password: str) -> None:
+    body = {"NewPw": password}
+    response = await _call(
+        "POST", base, key, "/Users/Password", json=body, params={"userId": user_id}
+    )
+    if response.status_code == 404:
+        # Soit le compte n'existe plus, soit ce Jellyfin n'a que l'ancien chemin.
+        try:
+            response = await _call("POST", base, key, f"/Users/{user_id}/Password", json=body)
+        except JellyfinError as exc:
+            if exc.kind != "http":
+                raise
+            raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.") from exc
+        if response.status_code == 404:
+            raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.")
+
+
+async def delete_user(base: str, key: str, user_id: str) -> bool:
+    """Supprime le compte ; `False` s'il n'existait déjà plus."""
+    response = await _call("DELETE", base, key, f"/Users/{user_id}")
+    return response.status_code != 404
+
+
+async def known_proxies(base: str, key: str) -> list[str] | None:
+    """Proxys déclarés dans Jellyfin › Réseau ; `None` si on ne peut pas le lire.
+
+    Sans proxy déclaré, Jellyfin voit tous les invités comme « locaux » et
+    n'applique pas le plafond de débit distant. Simple indice pour l'écran :
+    ne lève jamais.
+    """
+    try:
+        response = await _call("GET", base, key, "/System/Configuration/network")
+        if response.status_code == 404:
+            return None
+        proxies = _json(response).get("KnownProxies")
+    except (JellyfinError, AttributeError):
+        return None
+    return [str(p) for p in proxies] if isinstance(proxies, list) else None

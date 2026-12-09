@@ -179,6 +179,8 @@ Ouvre **`http://<adresse-de-ta-machine>:3420`**. L'assistant t'accompagne jusqu'
 - **Copilote** *(facultatif, clé d'API Anthropic)* : une IA qui lit l'état réel de ta stack
   (profils, files, indexeurs, journaux, TRaSH Guides) avant de répondre : audit de ta
   configuration, cause d'un blocage, effets d'un changement avant de le faire. Lecture seule.
+- **Partages** : invite un proche à regarder ta médiathèque depuis chez lui, avec un compte
+  Jellyfin aux droits verrouillés (ni téléchargement, ni réglages). ArrMada reste sur ton réseau.
 - **Palette de commandes** `⌘K` / `Ctrl+K` et raccourcis clavier (`?` pour la liste).
 
 ### Selon ton équipement *(Paramètres › Mon équipement)*
@@ -272,6 +274,7 @@ docker build -t ghcr.io/tcastel94/arrmada:latest .
 | [Guide d'installation](https://tcastel94.github.io/arrmada/installation/) | Pas à pas par appareil, pour les non-techniciens |
 | [docs/installer.md](docs/installer.md) | `install.sh` : options, chemins par plateforme |
 | [docs/deploy-unraid.md](docs/deploy-unraid.md) | Migration de l'ancien déploiement Unraid |
+| [docs/partage-invites.md](docs/partage-invites.md) | Partager ta médiathèque : ouvrir Jellyfin sur Internet |
 | [android/README.md](android/README.md) | Appli TV / téléphone / tablette |
 | [kodi-addon/README.md](kodi-addon/README.md) | Add-on Kodi |
 | [CHANGELOG](CHANGELOG.md) | Historique des versions |
