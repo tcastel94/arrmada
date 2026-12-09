@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
 import pytest
 from httpx import AsyncClient
 
+from app.services import guest_shares as gs
 from app.services import jellyfin_users as ju
+from app.services.devices import pairings
 from tests import fake_arr
 
 JF_URL = "http://jellyfin.test:8096"
@@ -127,9 +130,10 @@ def _jf_handle(request: httpx.Request) -> httpx.Response:
 @pytest.fixture
 async def fake_jf(
     client: AsyncClient, arr_stack: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> dict[str, str]:
+) -> AsyncGenerator[dict[str, str], None]:
     """Faux Jellyfin déclaré comme service ; renvoie les en-têtes admin."""
     _reset_jf()
+    gs.set_public_url(None)
     original = fake_arr.handle
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -140,7 +144,24 @@ async def fake_jf(
     monkeypatch.setattr(fake_arr, "handle", handle)
     svc = {"name": "Jellyfin", "type": "jellyfin", "url": JF_URL, "api_key": "j-key"}
     assert (await client.post("/api/services", json=svc, headers=arr_stack)).status_code == 201
-    return arr_stack
+    yield arr_stack
+    gs.set_public_url(None)
+
+
+async def _tv(client: AsyncClient, admin: dict[str, str]) -> dict[str, str]:
+    """Appaire une TV et renvoie son en-tête de jeton."""
+    pairings.clear()
+    start = (
+        await client.post("/api/devices/pair/start", json={"platform": "ArrMada Android TV"})
+    ).json()
+    body = {"user_code": start["user_code"], "name": "Shield Salon", "room": "salon"}
+    assert (
+        await client.post("/api/devices/pair/confirm", json=body, headers=admin)
+    ).status_code == 200
+    poll = (
+        await client.post("/api/devices/pair/poll", json={"device_code": start["device_code"]})
+    ).json()
+    return {"X-Device-Token": poll["token"]}
 
 
 # ── Client d'administration Jellyfin ────────────────────────────
@@ -196,3 +217,51 @@ async def test_client_libraries_and_proxies(fake_jf: dict[str, str]) -> None:
     assert await ju.known_proxies(JF_URL, "j-key") == []
     JF["down"] = True
     assert await ju.known_proxies(JF_URL, "j-key") is None
+
+
+# ── Adresse publique de Jellyfin ────────────────────────────────
+
+
+async def test_public_url_must_be_https(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    for url in ("http://films.exemple.fr", "films.exemple.fr", "https://", "ftp://x.fr"):
+        r = await client.put("/api/shares/public-url", json={"url": url}, headers=fake_jf)
+        assert r.status_code == 422, url
+        assert "https://" in r.json()["detail"]
+    assert gs.get_public_url() is None
+
+
+async def test_public_url_keeps_subpath_and_strips_slash(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    r = await client.put(
+        "/api/shares/public-url",
+        json={"url": " https://nas.exemple.fr/jellyfin/ "},
+        headers=fake_jf,
+    )
+    assert r.json() == {"public_url": "https://nas.exemple.fr/jellyfin"}
+    assert gs.get_public_url() == "https://nas.exemple.fr/jellyfin"
+    r = await client.put("/api/shares/public-url", json={"url": ""}, headers=fake_jf)
+    assert r.json() == {"public_url": None}
+
+
+async def test_public_url_test_compares_server_id(
+    client: AsyncClient, fake_jf: dict[str, str]
+) -> None:
+    body = (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()
+    assert body["ok"] is False  # aucune adresse enregistrée
+    url = f"https://{PUBLIC_HOST}"
+    await client.put("/api/shares/public-url", json={"url": url}, headers=fake_jf)
+    assert (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()["ok"] is True
+    JF["public_server_id"] = "autre"
+    body = (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()
+    assert body["ok"] is False and "ce n'est pas ton Jellyfin" in body["message"]
+    JF["down"] = True
+    body = (await client.post("/api/shares/public-url/test", headers=fake_jf)).json()
+    assert body["ok"] is False and body["message"]
+
+
+async def test_shares_routes_refuse_tv_tokens(client: AsyncClient, fake_jf: dict[str, str]) -> None:
+    tv = await _tv(client, fake_jf)
+    r = await client.put("/api/shares/public-url", json={"url": None}, headers=tv)
+    assert r.status_code == 403
+    assert (await client.put("/api/shares/public-url", json={"url": None})).status_code == 401

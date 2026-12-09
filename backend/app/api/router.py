@@ -50,6 +50,7 @@ from app.api.search import router as search_router
 from app.api.services import router as services_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
+from app.api.shares import router as shares_router
 from app.api.stack import router as stack_router
 from app.api.subtitles import router as subtitles_router
 from app.api.system import router as system_router
@@ -126,3 +127,4 @@ api_router.include_router(
 api_router.include_router(sagas_router)  # Sagas de films : collections Radarr (TMDB)
 api_router.include_router(ai_actions_router)  # Assistant IA qui agit (ADR-018)
 api_router.include_router(trakt_router)  # Trakt : notes et lecture en direct (ADR-022)
+api_router.include_router(shares_router)  # Partages : invités Jellyfin (ADR-024)
