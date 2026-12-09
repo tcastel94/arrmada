@@ -20,6 +20,7 @@ import {
     MonitorPlay,
     PackageCheck,
     Server,
+    Share2,
     SlidersHorizontal,
     Sofa,
     Speaker,
@@ -106,6 +107,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         icon: Users,
         description: "Qui regarde sur les TV : chacun sa rangée Reprendre, ses vus, son « Pour toi » et ses demandes.",
         module: "tv",
+    },
+    {
+        href: "/settings/partages",
+        label: "Partages",
+        short: "Partages",
+        icon: Share2,
+        description: "Inviter un proche à regarder ta médiathèque depuis chez lui, avec un compte Jellyfin aux droits verrouillés.",
     },
     {
         href: "/settings/dossiers",
