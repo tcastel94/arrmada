@@ -105,6 +105,65 @@ Toutes sous `require_admin` (refusées aux TV appairées) :
 `PATCH /api/shares/{id}`, `POST /api/shares/{id}/password`,
 `DELETE /api/shares/{id}`.
 
+### 7. Partage titre par titre (ajout)
+
+Un invité a un **périmètre**, parmi trois exclusifs : toute la médiathèque
+(`all`), des bibliothèques entières (`libraries`), ou une sélection de films
+et de séries (`titles`). Conception détaillée :
+[spec](../superpowers/specs/2026-12-09-partage-titres-design.md).
+
+**Mécanisme : une étiquette Jellyfin par invité.** Jellyfin sait limiter un
+compte aux éléments qui portent une étiquette (`AllowedTags`). Chaque invité
+en mode `titles` a la sienne, `arrmada-invite-<identifiant du compte
+Jellyfin>`, posée sur le film ou la série (jamais sur un épisode : ils
+suivent leur série, y compris ceux à venir). Analogie infra : un groupe Unix
+par invité, et un `chgrp` sur les seuls fichiers qu'il peut lire.
+
+| Périmètre | `EnableAllFolders` | `EnabledFolders` | `AllowedTags` |
+|---|---|---|---|
+| `all` | vrai | vide | vide |
+| `libraries` | faux | les bibliothèques | vide |
+| `titles` | vrai | vide | `[étiquette de l'invité]` |
+
+Règles qui évitent d'élargir un accès :
+
+- `AllowedTags` est **toujours** écrit (vide hors mode `titles`) ; en mode
+  `titles` il contient l'étiquette **même sélection vide** : l'invité ne voit
+  alors rien, jamais tout.
+- **Les droits d'abord, les étiquettes ensuite**, dans les deux sens (entrée
+  et sortie du mode `titles`).
+- La sélection est enregistrée sous forme `{type, id TMDB/TVDB, titre,
+  année}` : l'identifiant interne de Jellyfin change quand un fichier est
+  remplacé, pas celui-là. Un même titre en deux exemplaires (bibliothèque 4K)
+  est étiqueté partout.
+- ArrMada ne modifie d'une fiche Jellyfin que la présence de **sa** étiquette
+  dans `Tags` ; les étiquettes du propriétaire et le reste sont renvoyés tels
+  que lus.
+
+**Mise en conformité rejouable** (`sync_share`, à la manière d'un `rsync`) :
+elle compare la sélection voulue aux fiches réellement étiquetées et n'écrit
+que les écarts. Elle tourne à chaque modification, et dans la passe des 15
+minutes (`maintain`), qui rattrape un film remplacé par une meilleure version,
+un titre choisi qui vient d'arriver, une étiquette effacée par une
+actualisation, une écriture ratée. Un échec partiel n'annule pas
+l'enregistrement : la réponse porte `sync: "pending"` et la passe suivante
+termine. La passe périodique ne réécrit les droits que s'ils ont dérivé :
+les réécrire à chaque fois rouvrirait un compte que Jellyfin a verrouillé
+après 5 mots de passe faux.
+
+**On mesure, on ne fait pas confiance.** Après chaque mise en conformité,
+ArrMada demande à Jellyfin combien de films et séries le compte voit (requête
+d'administration au nom de l'invité) et compare au nombre de fiches
+étiquetées. S'il en voit **plus**, la restriction ne tient pas sur ce
+Jellyfin : le compte est coupé aussitôt (`blocked_reason`, état « Bloqué par
+sécurité ») jusqu'à ce que la mesure redevienne bonne, ou que le
+propriétaire le repasse sur un autre périmètre. Une mesure impossible ne
+conclut rien. Analogie infra : on ne relit pas la règle du pare-feu, on
+teste le port depuis l'extérieur.
+
+Limites : 500 titres par invité ; pas de choix par saison ou épisode ; pas
+de listes réutilisables entre invités.
+
 ## Ce qui a été vérifié sur Jellyfin, et ce qui ne l'a pas été
 
 - **Vérifié dans le code source de Jellyfin** (UserController, branche
@@ -122,7 +181,38 @@ Toutes sous `require_admin` (refusées aux TV appairées) :
     connus*, le plafond est ignoré sans erreur. La page l'affiche en
     avertissement quand aucun proxy n'est déclaré.
 
+  - pour le partage titre par titre : le filtrage par `AllowedTags` a été
+    lu dans le code de la branche master, pas observé sur une 10.10 ; la
+    lecture et l'écriture d'une fiche (`GET` puis `POST /Items/{id}`) avec
+    une clé API, et le comptage au nom de l'invité
+    (`GET /Items?userId=…&limit=0`), sont supposés. C'est la raison d'être
+    de la mesure : si le filtrage ne marche pas, le compte est coupé au lieu
+    de tout montrer. Reste un cas non couvert : si Jellyfin refuse le
+    comptage pour un compte **désactivé**, un invité bloqué par sécurité ne
+    se rouvrira pas tout seul (il faut le repasser sur un autre périmètre).
+
+  - l'écriture d'une étiquette renvoie à Jellyfin la fiche entière telle que
+    lue. À contrôler sur un film et une série après une première pose : les
+    acteurs, le titre de tri, l'ordre d'affichage sont-ils intacts ? Avec les
+    fichiers NFO activés, l'étiquette est aussi écrite dans le `.nfo`. Sur
+    une grosse série, l'écriture peut dépasser les 10 secondes accordées :
+    elle est alors rejouée à la passe suivante ;
+  - la mesure ne compte que les films et les séries, pas les épisodes, et ne
+    teste pas les accès directs par identifiant.
+
 À valider à la première utilisation réelle.
+
+Choix de prudence retenus après relecture : une étiquette qu'ArrMada ne
+parvient pas à **retirer** laisse l'invité voir un titre qu'on vient de lui
+ôter ; la mesure le détecte et coupe le compte jusqu'à ce que le retrait
+passe. Une fiche que Jellyfin refuse de rendre n'est jamais comptée comme
+traitée. Une réouverture qui échoue est retentée à chaque passe.
+
+Limites connues, non traitées : au-delà de 10 000 films et séries, l'index
+est tronqué ; une première sélection de plusieurs centaines de titres fait
+autant d'écritures à la suite (l'enregistrement peut prendre du temps) ; un
+compte verrouillé par Jellyfin puis bloqué par sécurité est rouvert quand le
+blocage est levé.
 
 ## Conséquences
 
@@ -135,11 +225,14 @@ Toutes sous `require_admin` (refusées aux TV appairées) :
 - ➖ Le plafond de débit est un garde-fou au mieux, pas une garantie.
 - ➖ Au-delà du plafond, chaque lecture d'invité est une conversion sur le
   serveur : lourd sans carte graphique ni Quick Sync.
-- ➖ Partage par bibliothèque seulement.
+- ➖ Le partage titre par titre écrit des étiquettes `arrmada-invite-…` dans
+  les fiches Jellyfin : visibles dans son éditeur de métadonnées, à ne pas
+  retirer à la main (elles seraient reposées dans le quart d'heure).
+- ➖ Un titre ajouté à une sélection peut mettre jusqu'à 15 minutes à
+  apparaître chez l'invité s'il n'était pas encore dans Jellyfin.
 
 ## Plus tard
 
-- **Partage titre par titre** : Jellyfin sait limiter un compte aux éléments
-  portant une étiquette (`AllowedTags`) ; ArrMada poserait l'étiquette depuis
-  la fiche d'un film. À étudier à part (héritage série → épisodes).
+- Listes de titres réutilisables entre invités, choix par saison, bouton
+  « Partager avec… » sur la fiche d'un film.
 - Suivi de ce que regardent les invités dans l'activité d'ArrMada.

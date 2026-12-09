@@ -218,3 +218,108 @@ async def known_proxies(base: str, key: str) -> list[str] | None:
     except (JellyfinError, AttributeError):
         return None
     return [str(p) for p in proxies] if isinstance(proxies, list) else None
+
+
+# ── Films et séries : index, étiquettes, mesure de visibilité ───
+#
+# Sert au partage titre par titre (ADR-024) : chaque invité a son étiquette,
+# posée sur les films et séries qu'il a le droit de voir.
+
+_ITEM_TYPES = {"Movie": "movie", "Series": "series"}
+_INDEX_LIMIT = 10000  # très au-delà d'une médiathèque de particulier
+
+
+async def list_media_items(base: str, key: str) -> list[dict[str, Any]]:
+    """Tous les films et séries de Jellyfin, en UN appel.
+
+    `provider_id` est l'identifiant TMDB d'un film ou TVDB d'une série : c'est
+    lui qui relie un titre d'ArrMada à sa fiche Jellyfin (l'identifiant interne
+    de Jellyfin change quand un fichier est remplacé, pas celui-là).
+    """
+    response = await _call(
+        "GET",
+        base,
+        key,
+        "/Items",
+        params={
+            "recursive": "true",
+            "includeItemTypes": "Movie,Series",
+            "fields": "ProviderIds,Tags",
+            "limit": str(_INDEX_LIMIT),
+        },
+    )
+    if response.status_code == 404:
+        raise _not_found("/Items")
+    data = _json(response)
+    rows = data.get("Items") if isinstance(data, dict) else None
+    out: list[dict[str, Any]] = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or row.get("Type") not in _ITEM_TYPES or not row.get("Id"):
+            continue
+        kind = _ITEM_TYPES[row["Type"]]
+        providers = row.get("ProviderIds")
+        providers = providers if isinstance(providers, dict) else {}
+        # Jellyfin n'est pas constant sur la casse des clés (« Tmdb », « tmdb »).
+        lowered = {str(k).lower(): v for k, v in providers.items()}
+        provider_id = lowered.get("tmdb" if kind == "movie" else "tvdb")
+        tags = row.get("Tags")
+        out.append(
+            {
+                "id": str(row["Id"]),
+                "type": kind,
+                "provider_id": str(provider_id or ""),
+                "tags": [str(t) for t in tags] if isinstance(tags, list) else [],
+            }
+        )
+    return out
+
+
+async def set_item_tag(base: str, key: str, item_id: str, tag: str, present: bool) -> bool:
+    """Pose (`present=True`) ou retire UNE étiquette sur un film ou une série.
+
+    Jellyfin n'accepte que la fiche ENTIÈRE : on la lit, on ne touche qu'à
+    notre étiquette dans `Tags`, on renvoie le tout. Les étiquettes posées à
+    la main par le propriétaire et le reste de la fiche sont donc conservés.
+    Rien n'est écrit si l'état est déjà le bon. `False` si l'élément n'existe
+    plus (fichier remplacé ou supprimé entre-temps).
+    """
+    current = await _call("GET", base, key, f"/Items/{item_id}")
+    if current.status_code == 404:
+        return False
+    item = _json(current)
+    if not isinstance(item, dict):
+        raise JellyfinError("http", "Jellyfin a rendu une fiche illisible.")
+    tags = [str(t) for t in item.get("Tags") or []]
+    if (tag in tags) == present:
+        return True
+    tags = [*tags, tag] if present else [t for t in tags if t != tag]
+    response = await _call("POST", base, key, f"/Items/{item_id}", json={**item, "Tags": tags})
+    return response.status_code != 404
+
+
+async def visible_media_count(base: str, key: str, user_id: str) -> int:
+    """Combien de films et séries CE compte voit réellement.
+
+    C'est le contrôle après coup de la restriction par étiquette : on demande
+    à Jellyfin la liste « vue par l'invité » (sans la télécharger : `limit=0`,
+    seul le total nous intéresse).
+    """
+    response = await _call(
+        "GET",
+        base,
+        key,
+        "/Items",
+        params={
+            "userId": user_id,
+            "recursive": "true",
+            "includeItemTypes": "Movie,Series",
+            "limit": "0",
+        },
+    )
+    if response.status_code == 404:
+        raise JellyfinError("missing", "Ce compte n'existe plus dans Jellyfin.")
+    data = _json(response)
+    total = data.get("TotalRecordCount") if isinstance(data, dict) else None
+    if isinstance(total, bool) or not isinstance(total, int):
+        raise JellyfinError("http", "Jellyfin n'a pas rendu le nombre de titres visibles.")
+    return total

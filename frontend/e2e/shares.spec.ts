@@ -32,6 +32,9 @@ function guest(over: Record<string, unknown> = {}) {
         name: "Mamie",
         username: "mamie",
         libraries: ["lib-movies"],
+        scope: "libraries",
+        titles: [],
+        blocked_reason: null,
         max_bitrate: 8_000_000,
         max_sessions: 2,
         expires_at: null,
@@ -85,7 +88,8 @@ test("créer un invité : le texte d'invitation s'affiche une seule fois", async
     const form = page.getByRole("dialog");
     await form.getByLabel("Prénom").fill("Mamie");
     // Par défaut : toute la médiathèque. On restreint aux films.
-    await form.getByLabel("Toute la médiathèque").uncheck();
+    await expect(form.getByLabel("Toute la médiathèque")).toBeChecked();
+    await form.getByLabel("Certaines bibliothèques").check();
     await form.getByLabel("Films").check();
     await expect(form.getByText("Appareils connectés en même temps")).toBeVisible();
     await form.getByRole("button", { name: "Inviter" }).click();
@@ -95,7 +99,7 @@ test("créer un invité : le texte d'invitation s'affiche une seule fois", async
     await expect(invitation).toContainText("k7mp-x3rw-9hbd-t4qn");
     await expect(page.getByText("ne sera plus affiché")).toBeVisible();
     await expect(page.getByRole("button", { name: "Copier" })).toBeVisible();
-    expect(posted).toEqual({ name: "Mamie", libraries: ["lib-movies"], max_bitrate: 8_000_000, max_sessions: 2, expires_at: null });
+    expect(posted).toEqual({ name: "Mamie", scope: "libraries", libraries: ["lib-movies"], max_bitrate: 8_000_000, max_sessions: 2, expires_at: null });
 
     await page.getByRole("button", { name: "J'ai noté" }).click();
     await expect(page.getByTestId("invitation")).toHaveCount(0);
@@ -115,7 +119,7 @@ test("compte supprimé dans Jellyfin et plafond de débit ignoré : visibles à 
                     jellyfin: { configured: true, reachable: true, version: "10.10.3", error: null, known_proxies: false },
                     items: [
                         guest({ state: "missing" }),
-                        guest({ id: 2, name: "Paul", username: "paul", libraries: [], state: "expired", expires_at: "2026-01-01T00:00:00+00:00" }),
+                        guest({ id: 2, name: "Paul", username: "paul", libraries: [], scope: "all", state: "expired", expires_at: "2026-01-01T00:00:00+00:00" }),
                         guest({ id: 3, name: "Léa", username: "lea", state: "suspended", disabled: true }),
                         guest({ id: 4, name: "Zoé", username: "zoe", state: "locked" }),
                     ],
@@ -180,4 +184,133 @@ test.describe("à l'ouest de Greenwich", () => {
         await expect(page.getByText("Invité enregistré")).toBeVisible();
         expect(patched).toMatchObject({ expires_at: "2026-12-16T04:59:59.000Z" });
     });
+});
+
+// ── Partage titre par titre ─────────────────────────────────────
+
+const ROI_LION = { type: "movie", id: 8587, title: "Le Roi lion", year: 1994 };
+const EXPANSE = { type: "series", id: 280619, title: "The Expanse", year: 2015 };
+
+/** Invité limité à une sélection de titres. */
+function titlesGuest(titles: Record<string, unknown>[] = [], over: Record<string, unknown> = {}) {
+    return guest({ scope: "titles", libraries: [], titles, ...over });
+}
+
+/** Résultat de recherche tel que le rend /api/media (pour une série, `tmdb_id` porte l'identifiant TVDB). */
+const MEDIA = [
+    { id: "radarr-1", type: "movie", tmdb_id: 8587, title: "Le Roi lion", year: 1994 },
+    { id: "sonarr-1", type: "series", tmdb_id: 280619, title: "Le Roi des ombres", year: 2015 },
+];
+
+test("créer un invité limité à des titres : on enchaîne sur le choix des titres", async ({ page }) => {
+    let items: ReturnType<typeof guest>[] = [];
+    let posted: Record<string, unknown> | null = null;
+    await mockApi(page, [[/^\/api\/shares$/, () => overview({ items })]]);
+    await page.route(/\/api\/shares$/, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        posted = route.request().postDataJSON() as Record<string, unknown>;
+        items = [titlesGuest()];
+        return route.fulfill({
+            status: 201,
+            contentType: "application/json",
+            body: JSON.stringify({ share: { ...items[0], sync: "ok" }, password: "k7mp-x3rw-9hbd-t4qn", invitation: INVITATION }),
+        });
+    });
+
+    await page.goto("/settings/partages");
+    await page.getByRole("button", { name: "Inviter quelqu'un" }).click();
+    const form = page.getByRole("dialog");
+    await form.getByLabel("Prénom").fill("Mamie");
+    await form.getByLabel("Une sélection de titres").check();
+    await expect(form.getByText("Tu choisiras les titres juste après.")).toBeVisible();
+    await expect(form.getByLabel("Films")).toHaveCount(0);
+    await form.getByRole("button", { name: "Inviter" }).click();
+
+    await expect(page.getByTestId("invitation")).toContainText("Identifiant : mamie");
+    expect(posted).toEqual({ name: "Mamie", scope: "titles", libraries: [], max_bitrate: 8_000_000, max_sessions: 2, expires_at: null });
+    await page.getByRole("button", { name: "J'ai noté" }).click();
+    // L'invité ne voit encore rien : on propose tout de suite de choisir ses titres.
+    await expect(page.getByRole("dialog", { name: "Titres de Mamie" })).toBeVisible();
+});
+
+test("choisir les titres d'un invité : recherche, ajout, enregistrement", async ({ page }) => {
+    let item = titlesGuest();
+    let patched: Record<string, unknown> | null = null;
+    let searched = "";
+    await mockApi(page, [
+        [/^\/api\/shares$/, () => overview({ items: [item] })],
+        [
+            /^\/api\/media$/,
+            (url) => {
+                searched = url.searchParams.get("search") ?? "";
+                return { items: MEDIA, pagination: { page: 1, per_page: 20, total: 2, total_pages: 1 } };
+            },
+        ],
+    ]);
+    await page.route(/\/api\/shares\/1$/, async (route) => {
+        patched = route.request().postDataJSON() as Record<string, unknown>;
+        item = titlesGuest([{ ...ROI_LION, available: true }]);
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...item, sync: "pending" }) });
+    });
+
+    await page.goto("/settings/partages");
+    const row = page.getByTestId("guest-1");
+    await expect(row).toContainText("Sélection : aucun titre");
+    await expect(row).toContainText("Aucun titre choisi : cet invité ne voit rien pour l'instant.");
+
+    await page.getByRole("button", { name: "Choisir les titres de Mamie" }).click();
+    const dialog = page.getByRole("dialog", { name: "Titres de Mamie" });
+    await dialog.getByLabel("Rechercher un film ou une série").fill("roi");
+    const result = dialog.getByTestId("result-movie-8587");
+    await expect(result).toContainText("Le Roi lion");
+    await expect(result).toContainText("1994");
+    expect(searched).toBe("roi");
+    await result.getByRole("button", { name: "Ajouter Le Roi lion" }).click();
+    await expect(dialog.getByTestId("picked-movie-8587")).toContainText("Le Roi lion");
+    // Déjà choisi : on ne peut pas l'ajouter deux fois.
+    await expect(result.getByRole("button")).toBeDisabled();
+    await expect(dialog.getByText("1 titre choisi")).toBeVisible();
+    await dialog.getByRole("button", { name: "Enregistrer" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    expect(patched).toEqual({ titles: [ROI_LION] });
+    // Jellyfin n'a pas tout appliqué : on le dit, sans alarmer.
+    await expect(page.getByText("Jellyfin n'a pas tout appliqué")).toBeVisible();
+    await expect(row).toContainText("Sélection : 1 titre");
+});
+
+test("titre pas encore disponible : signalé, et retirable", async ({ page }) => {
+    const item = titlesGuest([
+        { ...ROI_LION, available: false },
+        { ...EXPANSE, available: true },
+    ]);
+    let patched: Record<string, unknown> | null = null;
+    await mockApi(page, [[/^\/api\/shares$/, () => overview({ items: [item] })]]);
+    await page.route(/\/api\/shares\/1$/, async (route) => {
+        patched = route.request().postDataJSON() as Record<string, unknown>;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...item, sync: "ok" }) });
+    });
+
+    await page.goto("/settings/partages");
+    await expect(page.getByTestId("guest-1")).toContainText("Sélection : 2 titres");
+    await page.getByRole("button", { name: "Choisir les titres de Mamie" }).click();
+    const dialog = page.getByRole("dialog", { name: "Titres de Mamie" });
+    await expect(dialog.getByTestId("picked-movie-8587")).toContainText("pas encore disponible");
+    await expect(dialog.getByTestId("picked-series-280619")).not.toContainText("pas encore disponible");
+    await dialog.getByRole("button", { name: "Retirer Le Roi lion" }).click();
+    await expect(dialog.getByTestId("picked-movie-8587")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Enregistrer" }).click();
+
+    await expect(page.getByText("Sélection enregistrée")).toBeVisible();
+    expect(patched).toEqual({ titles: [EXPANSE] });
+});
+
+test("invité bloqué par sécurité : l'état et la raison s'affichent", async ({ page }) => {
+    const reason = "Jellyfin montre à cet invité plus de titres que sa sélection : son compte est coupé par sécurité.";
+    await mockApi(page, [[/^\/api\/shares$/, () => overview({ items: [titlesGuest([{ ...ROI_LION, available: true }], { state: "blocked", blocked_reason: reason })] })]]);
+    await page.goto("/settings/partages");
+
+    const row = page.getByTestId("guest-1");
+    await expect(row).toContainText("Bloqué par sécurité");
+    await expect(row).toContainText(reason);
 });

@@ -103,6 +103,10 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("cast_devices", "credentials", "TEXT"),
     # Écran d'appoint : widgets par créneau horaire (ADR-023)
     ("devices", "screen_layout", "TEXT"),
+    # Partages : périmètre « sélection de titres » (ADR-024)
+    ("guest_shares", "scope", "VARCHAR(20)"),
+    ("guest_shares", "titles", "JSON"),
+    ("guest_shares", "blocked_reason", "VARCHAR(300)"),
 )
 
 

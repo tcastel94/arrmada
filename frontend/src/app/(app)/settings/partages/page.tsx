@@ -12,7 +12,8 @@
  * le service exposé, c'est Jellyfin, derrière son reverse proxy.
  */
 import { useState, type FormEvent } from "react";
-import { CheckCircle2, Copy, Info, KeyRound, Loader2, Pause, Pencil, Play, Plus, Share2, Trash2, TriangleAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, Copy, Info, KeyRound, ListChecks, Loader2, Pause, Pencil, Play, Plus, Search, Share2, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,9 +36,13 @@ import {
     type GuestShareInput,
     type Invitation,
     type ShareLibrary,
+    type ShareScope,
     type ShareState,
+    type ShareTitleStatus,
     type SharesOverview,
 } from "@/hooks/use-shares";
+import { useDebounce } from "@/hooks/use-debounce";
+import { apiFetch } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 const DOC_URL = "https://github.com/tcastel94/arrmada/blob/main/docs/partage-invites.md";
@@ -50,6 +55,7 @@ const STATE_LABEL: Record<ShareState, string> = {
     active: "Actif",
     suspended: "Suspendu",
     expired: "Expiré",
+    blocked: "Bloqué par sécurité",
     locked: "Bloqué dans Jellyfin",
     missing: "Introuvable dans Jellyfin",
     unknown: "État inconnu",
@@ -58,6 +64,7 @@ const STATE_TONE: Record<ShareState, string> = {
     active: "bg-success/15 text-success",
     suspended: "bg-white/10 text-muted-foreground",
     expired: "bg-warning/15 text-warning",
+    blocked: "bg-destructive/15 text-destructive",
     locked: "bg-warning/15 text-warning",
     missing: "bg-destructive/15 text-destructive",
     unknown: "bg-white/10 text-muted-foreground",
@@ -80,9 +87,18 @@ function formatDate(iso: string | null): string {
     return iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
 }
 
-/** « Films, Séries » ou « Toute la médiathèque » ; une bibliothèque disparue de Jellyfin n'est plus listée. */
-function librariesLabel(share: GuestShare, libraries: ShareLibrary[]): string {
-    if (share.libraries.length === 0) return "Toute la médiathèque";
+/** « 3 titres », « 1 titre », « aucun titre ». */
+function countTitles(n: number): string {
+    return n === 0 ? "aucun titre" : `${n} ${n > 1 ? "titres" : "titre"}`;
+}
+
+/**
+ * Ce que l'invité peut voir, en clair : « Toute la médiathèque », « Films, Séries »
+ * ou « Sélection : 3 titres ». Une bibliothèque disparue de Jellyfin n'est plus listée.
+ */
+function scopeLabel(share: GuestShare, libraries: ShareLibrary[]): string {
+    if (share.scope === "titles") return `Sélection : ${countTitles(share.titles.length)}`;
+    if (share.scope === "all") return "Toute la médiathèque";
     const names = share.libraries.map((id) => libraries.find((l) => l.id === id)?.name).filter(Boolean);
     return names.length ? names.join(", ") : "Aucune bibliothèque (retirée de Jellyfin)";
 }
@@ -184,6 +200,7 @@ function PublicUrlPanel({ publicUrl }: { publicUrl: string | null }) {
 
 interface GuestFormValues {
     name: string;
+    scope: ShareScope;
     libraries: string[];
     max_bitrate: number;
     max_sessions: number;
@@ -205,14 +222,14 @@ function GuestForm({
     onSubmit: (values: GuestFormValues) => void;
 }) {
     const [name, setName] = useState(initial.name);
-    const [all, setAll] = useState(initial.libraries.length === 0);
+    const [scope, setScope] = useState<ShareScope>(initial.scope);
     // Une bibliothèque retirée de Jellyfin depuis n'est pas reproposée.
     const [picked, setPicked] = useState(initial.libraries.filter((id) => libraries.some((l) => l.id === id)));
     const [bitrate, setBitrate] = useState(initial.max_bitrate);
     const [sessions, setSessions] = useState(initial.max_sessions);
     const [until, setUntil] = useState(initial.expires_at ? localDay(initial.expires_at) : "");
-    // Liste vide = « tout » côté serveur : on refuse donc ici « rien de coché ».
-    const noLibrary = !all && picked.length === 0;
+    // « Certaines bibliothèques » sans rien de coché n'a pas de sens : refusé ici (et par le serveur).
+    const noLibrary = scope === "libraries" && picked.length === 0;
     const bitrates = BITRATES.includes(bitrate / 1_000_000) ? BITRATES : [...BITRATES, bitrate / 1_000_000].sort((a, b) => a - b);
 
     const submit = (e: FormEvent) => {
@@ -220,7 +237,8 @@ function GuestForm({
         if (!name.trim() || noLibrary) return;
         onSubmit({
             name: name.trim(),
-            libraries: all ? [] : picked,
+            scope,
+            libraries: scope === "libraries" ? picked : [],
             max_bitrate: bitrate,
             max_sessions: sessions,
             // Accès jusqu'à la fin de la journée choisie (heure du navigateur)
@@ -236,11 +254,22 @@ function GuestForm({
 
             <fieldset className="space-y-2">
                 <legend className="mb-1.5 text-xs font-medium">Ce que l&apos;invité peut regarder</legend>
+                {/* Trois choix exclusifs : des boutons radio (un seul coché à la fois). */}
                 <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="h-4 w-4 accent-[#4A9EFF]" />
+                    <input type="radio" name="share-scope" checked={scope === "all"} onChange={() => setScope("all")} className="h-4 w-4 accent-[#4A9EFF]" />
                     Toute la médiathèque
                 </label>
-                {!all &&
+                <label className="flex items-center gap-2 text-sm">
+                    <input
+                        type="radio"
+                        name="share-scope"
+                        checked={scope === "libraries"}
+                        onChange={() => setScope("libraries")}
+                        className="h-4 w-4 accent-[#4A9EFF]"
+                    />
+                    Certaines bibliothèques
+                </label>
+                {scope === "libraries" &&
                     libraries.map((lib) => (
                         <label key={lib.id} className="ml-6 flex items-center gap-2 text-sm">
                             <input
@@ -252,6 +281,17 @@ function GuestForm({
                             {lib.name}
                         </label>
                     ))}
+                <label className="flex items-center gap-2 text-sm">
+                    <input type="radio" name="share-scope" checked={scope === "titles"} onChange={() => setScope("titles")} className="h-4 w-4 accent-[#4A9EFF]" />
+                    Une sélection de titres
+                </label>
+                {scope === "titles" && (
+                    <p className="ml-6 text-xs text-muted-foreground">
+                        {initial.scope === "titles"
+                            ? "Les titres se choisissent depuis la ligne de l'invité."
+                            : "Tu choisiras les titres juste après. D'ici là, l'invité ne voit rien."}
+                    </p>
+                )}
                 {noLibrary && (
                     <p className="text-xs text-destructive" role="alert">
                         Coche au moins une bibliothèque.
@@ -328,6 +368,162 @@ function InvitationDialog({ invitation, onClose }: { invitation: Invitation | nu
     );
 }
 
+/** Résultat de recherche dans la médiathèque (extrait de ce que rend /api/media). */
+interface MediaHit {
+    type: "movie" | "series";
+    /** TMDB pour un film ; pour une série, ce champ porte l'identifiant TVDB. */
+    tmdb_id: number | null;
+    title: string;
+    year: number | null;
+}
+
+const titleKey = (t: { type: string; id: number }) => `${t.type}-${t.id}`;
+
+/**
+ * Choix des films et séries d'un invité. On travaille sur une copie de la
+ * sélection : rien n'est envoyé tant qu'on n'a pas cliqué sur Enregistrer
+ * (la liste complète remplace alors l'ancienne).
+ */
+function TitlesDialog({ share, onClose }: { share: GuestShare; onClose: () => void }) {
+    const update = useUpdateShare();
+    const [picked, setPicked] = useState<ShareTitleStatus[]>(share.titles);
+    const [input, setInput] = useState("");
+    // On attend la fin de la frappe avant d'interroger le serveur (une requête, pas une par touche).
+    const term = useDebounce(input.trim(), 300);
+    const search = useQuery<{ items: MediaHit[] }>({
+        queryKey: ["share-title-search", term],
+        queryFn: () => apiFetch(`/api/media?search=${encodeURIComponent(term)}&per_page=20`),
+        enabled: term.length >= 2,
+    });
+    const chosen = new Set(picked.map(titleKey));
+    const hits = term.length >= 2 ? (search.data?.items ?? []) : [];
+
+    const save = () =>
+        update.mutate(
+            // `available` est calculé par le serveur : on ne le renvoie pas.
+            { id: share.id, titles: picked.map(({ type, id, title, year }) => ({ type, id, title, year })) },
+            {
+                onSuccess: (r) => {
+                    if (r.sync === "pending") {
+                        toast.warning("Jellyfin n'a pas tout appliqué", { description: "Nouvel essai automatique dans le quart d'heure." });
+                    } else {
+                        toast.success("Sélection enregistrée");
+                    }
+                    onClose();
+                },
+                onError: (e) => toast.error("Enregistrement impossible", { description: e.message }),
+            },
+        );
+
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Titres de {share.name}</DialogTitle>
+                    <DialogDescription>
+                        {share.name} ne verra que ces films et séries. Pour une série, tous les épisodes sont inclus, y compris ceux à venir.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            aria-label="Rechercher un film ou une série"
+                            placeholder="Rechercher un film ou une série"
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            className="pl-9"
+                            autoFocus
+                        />
+                    </div>
+
+                    {term.length >= 2 && (
+                        <section>
+                            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">Résultats</h3>
+                            {search.isLoading ? (
+                                <p className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    Recherche…
+                                </p>
+                            ) : search.isError ? (
+                                <p className="py-2 text-xs text-destructive">Recherche impossible : {search.error.message}</p>
+                            ) : hits.length === 0 ? (
+                                <p className="py-2 text-xs text-muted-foreground">Aucun titre de ta médiathèque ne correspond.</p>
+                            ) : (
+                                <ul className="max-h-44 divide-y divide-white/[0.05] overflow-y-auto rounded-xl border border-white/10">
+                                    {hits.map((hit, i) => {
+                                        const id = hit.tmdb_id;
+                                        const already = id !== null && chosen.has(titleKey({ type: hit.type, id }));
+                                        return (
+                                            <li key={`${hit.type}-${id ?? `x${i}`}`} data-testid={`result-${hit.type}-${id}`} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                                                <span className="min-w-0 flex-1 truncate">
+                                                    {hit.title}
+                                                    <span className="ml-1.5 text-xs text-muted-foreground">
+                                                        {hit.year ?? ""} · {hit.type === "movie" ? "film" : "série"}
+                                                    </span>
+                                                </span>
+                                                <Button
+                                                    variant="tinted"
+                                                    size="sm"
+                                                    // Sans identifiant, impossible de retrouver le titre dans Jellyfin.
+                                                    disabled={id === null || already}
+                                                    aria-label={`Ajouter ${hit.title}`}
+                                                    onClick={() =>
+                                                        id !== null &&
+                                                        setPicked((cur) => [...cur, { type: hit.type, id, title: hit.title, year: hit.year ?? null, available: null }])
+                                                    }
+                                                >
+                                                    {already ? "Choisi" : "Ajouter"}
+                                                </Button>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                        </section>
+                    )}
+
+                    <section>
+                        <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">
+                            Sélection · {picked.length === 0 ? "aucun titre choisi" : `${countTitles(picked.length)} ${picked.length > 1 ? "choisis" : "choisi"}`}
+                        </h3>
+                        {picked.length === 0 ? (
+                            <p className="py-2 text-xs text-muted-foreground">Cherche un titre ci-dessus pour l&apos;ajouter.</p>
+                        ) : (
+                            <ul className="max-h-56 divide-y divide-white/[0.05] overflow-y-auto rounded-xl border border-white/10">
+                                {picked.map((t) => (
+                                    <li key={titleKey(t)} data-testid={`picked-${titleKey(t)}`} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                                        <span className="min-w-0 flex-1 truncate">
+                                            {t.title}
+                                            <span className="ml-1.5 text-xs text-muted-foreground">
+                                                {t.year ?? ""} · {t.type === "movie" ? "film" : "série"}
+                                            </span>
+                                            {t.available === false && <span className="ml-1.5 text-xs text-warning">pas encore disponible</span>}
+                                        </span>
+                                        <Button variant="ghost" size="sm" aria-label={`Retirer ${t.title}`} onClick={() => setPicked((cur) => cur.filter((x) => titleKey(x) !== titleKey(t)))}>
+                                            <X />
+                                        </Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+
+                    <div className="flex justify-end gap-2">
+                        <Button variant="tinted" onClick={onClose}>
+                            Annuler
+                        </Button>
+                        <Button onClick={save} disabled={update.isPending}>
+                            {update.isPending ? <Loader2 className="animate-spin" /> : null}
+                            Enregistrer
+                        </Button>
+                    </div>
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 /** Pourquoi on ne peut pas inviter pour l'instant (ou null si on peut). */
 function inviteBlocker(data: SharesOverview): string | null {
     if (!data.jellyfin.configured || !data.jellyfin.reachable) return "Jellyfin doit répondre pour créer un invité.";
@@ -347,6 +543,10 @@ export default function SharesPage() {
     const [deleting, setDeleting] = useState<GuestShare | null>(null);
     const [renewing, setRenewing] = useState<GuestShare | null>(null);
     const [invitation, setInvitation] = useState<Invitation | null>(null);
+    // Invité dont on choisit les titres ; `pickNext` : celui qu'on vient de créer en
+    // mode « sélection », à ouvrir dès que le texte d'invitation est refermé.
+    const [picking, setPicking] = useState<GuestShare | null>(null);
+    const [pickNext, setPickNext] = useState<GuestShare | null>(null);
 
     if (isLoading) return <TableSkeleton rows={4} />;
     if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
@@ -417,7 +617,7 @@ export default function SharesPage() {
                                         </span>
                                     </p>
                                     <p className="text-xs text-muted-foreground">
-                                        {librariesLabel(share, data.libraries)} · {share.max_bitrate / 1_000_000} Mb/s · {share.max_sessions}{" "}
+                                        {scopeLabel(share, data.libraries)} · {share.max_bitrate / 1_000_000} Mb/s · {share.max_sessions}{" "}
                                         {share.max_sessions > 1 ? "appareils" : "appareil"}
                                     </p>
                                     <p className="text-[11px] text-muted-foreground">
@@ -425,6 +625,15 @@ export default function SharesPage() {
                                         {share.expires_at && ` · ${share.state === "expired" ? "accès terminé le" : "jusqu'au"} ${formatDate(share.expires_at)}`}
                                         {share.last_activity && ` · vu le ${formatDate(share.last_activity)}`}
                                     </p>
+                                    {share.scope === "titles" && share.titles.length === 0 && (
+                                        <p className="text-[11px] text-warning">Aucun titre choisi : cet invité ne voit rien pour l&apos;instant.</p>
+                                    )}
+                                    {share.state === "blocked" && share.blocked_reason && (
+                                        <p className="text-[11px] text-destructive">
+                                            {share.blocked_reason} ArrMada revérifie tous les quarts d&apos;heure ; tu peux aussi repasser cet invité sur
+                                            des bibliothèques entières.
+                                        </p>
+                                    )}
                                     {share.state === "locked" && (
                                         <p className="text-[11px] text-warning">
                                             Trop de mots de passe faux : Jellyfin a bloqué ce compte. Débloque-le, et génère un nouveau mot de passe si
@@ -435,6 +644,11 @@ export default function SharesPage() {
                                 <div className="flex shrink-0 items-center">
                                     {share.state !== "missing" && (
                                         <>
+                                            {share.scope === "titles" && (
+                                                <Button variant="ghost" size="sm" onClick={() => setPicking(share)} aria-label={`Choisir les titres de ${share.name}`}>
+                                                    <ListChecks />
+                                                </Button>
+                                            )}
                                             <Button variant="ghost" size="sm" onClick={() => setEditing(share)} aria-label={`Modifier ${share.name}`}>
                                                 <Pencil />
                                             </Button>
@@ -473,7 +687,7 @@ export default function SharesPage() {
                         <DialogDescription>ArrMada crée son compte Jellyfin et te donne le texte à lui envoyer.</DialogDescription>
                     </DialogHeader>
                     <GuestForm
-                        initial={{ name: "", libraries: [], max_bitrate: data.defaults.max_bitrate, max_sessions: data.defaults.max_sessions, expires_at: null }}
+                        initial={{ name: "", scope: "all", libraries: [], max_bitrate: data.defaults.max_bitrate, max_sessions: data.defaults.max_sessions, expires_at: null }}
                         libraries={data.libraries}
                         submitLabel="Inviter"
                         pending={create.isPending}
@@ -482,6 +696,7 @@ export default function SharesPage() {
                                 onSuccess: (r) => {
                                     setAdding(false);
                                     setInvitation({ password: r.password, invitation: r.invitation });
+                                    setPickNext(r.share.scope === "titles" ? r.share : null);
                                 },
                                 onError: (e) => toast.error("Invitation impossible", { description: e.message }),
                             })
@@ -507,8 +722,12 @@ export default function SharesPage() {
                                 update.mutate(
                                     { id: editing.id, ...values },
                                     {
-                                        onSuccess: () => {
-                                            toast.success("Invité enregistré");
+                                        onSuccess: (r) => {
+                                            if (r.sync === "pending") {
+                                                toast.warning("Jellyfin n'a pas tout appliqué", { description: "Nouvel essai automatique dans le quart d'heure." });
+                                            } else {
+                                                toast.success("Invité enregistré");
+                                            }
                                             setEditing(null);
                                         },
                                         onError: (e) => toast.error("Enregistrement impossible", { description: e.message }),
@@ -520,7 +739,17 @@ export default function SharesPage() {
                 </DialogContent>
             </Dialog>
 
-            <InvitationDialog invitation={invitation} onClose={() => setInvitation(null)} />
+            <InvitationDialog
+                invitation={invitation}
+                onClose={() => {
+                    setInvitation(null);
+                    // Invité créé en mode « sélection » : il ne voit encore rien, on enchaîne sur le choix.
+                    if (pickNext) setPicking(pickNext);
+                    setPickNext(null);
+                }}
+            />
+
+            {picking && <TitlesDialog key={picking.id} share={picking} onClose={() => setPicking(null)} />}
 
             <ConfirmDialog
                 open={renewing !== null}
