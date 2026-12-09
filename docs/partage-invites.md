@@ -83,6 +83,11 @@ ArrMada te donne un texte à lui envoyer (adresse, identifiant, mot de passe).
   série, tous les épisodes sont inclus, y compris ceux qui sortiront plus
   tard. 500 titres au plus par invité.
 
+Plus rapide pour un titre précis : sur la fiche du film ou de la série,
+menu **⋯ › Partager avec…**, coche les invités concernés, **Enregistrer**.
+Seuls les invités limités à une sélection de titres sont cochables ; pour les
+autres, le périmètre se change dans *Réglages › Partages*.
+
 À savoir sur la sélection de titres :
 
 - Tant que tu n'as rien choisi, l'invité **ne voit rien** (jamais tout).
