@@ -166,8 +166,21 @@ effet que la fenêtre des réglages, par la même route `PATCH`, sans code
 serveur en plus. Seuls les invités en mode `titles` y sont cochables : cocher
 un invité `all` ou `libraries` changerait son périmètre par effet de bord.
 
-Limites : 500 titres par invité ; pas de choix par saison ou épisode ; pas
-de listes réutilisables entre invités.
+**Listes de titres réutilisables** (table `title_lists`, colonne
+`guest_shares.lists`). Une liste est « vivante » (choix du propriétaire) :
+les invités y sont abonnés, elle n'est pas copiée chez eux. Analogie infra :
+un groupe, là où les titres propres sont les droits d'un utilisateur. Ce
+qu'un invité en mode `titles` doit voir est l'**union** de ses titres propres
+et des titres de ses listes (`wanted_keys`) ; l'étiquette reste **par
+invité** : rien ne change côté Jellyfin ni dans la mesure. Modifier ou
+supprimer une liste réétiquette aussitôt ses abonnés, sans réécrire leurs
+droits ; un échec est rattrapé par la passe des 15 minutes. L'abonnement est
+gardé quand l'invité change de périmètre, comme ses titres. 20 listes au
+plus, 500 titres par liste. Écartée : la liste « modèle », copiée dans la
+sélection de l'invité (plus simple, mais modifier la liste ne changerait
+rien pour personne).
+
+Limites : 500 titres propres par invité ; pas de choix par saison ou épisode.
 
 ## Ce qui a été vérifié sur Jellyfin, et ce qui ne l'a pas été
 
@@ -238,5 +251,7 @@ blocage est levé.
 
 ## Plus tard
 
-- Listes de titres réutilisables entre invités, choix par saison.
+- Choix par saison ou par épisode.
+- Abonner un invité à une liste depuis la fiche d'un film (« Partager
+  avec… » ne gère que les titres propres).
 - Suivi de ce que regardent les invités dans l'activité d'ArrMada.

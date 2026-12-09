@@ -47,6 +47,8 @@ export interface GuestShare {
     scope: ShareScope;
     /** Sélection de titres (périmètre « titles ») ; gardée même si on change de périmètre. */
     titles: ShareTitleStatus[];
+    /** Listes de titres auxquelles l'invité est abonné : leurs titres s'ajoutent aux siens. */
+    lists: number[];
     /** Renseigné quand ArrMada a coupé le compte par sécurité. */
     blocked_reason: string | null;
     /** Débit maximum hors de la maison, en bit/s. */
@@ -58,6 +60,18 @@ export interface GuestShare {
     state: ShareState;
     last_activity: string | null;
     created_at: string;
+}
+
+/**
+ * Liste de titres réutilisable (« Dessins animés ») : on la modifie une fois,
+ * tous les invités abonnés suivent.
+ */
+export interface TitleList {
+    id: number;
+    name: string;
+    titles: ShareTitle[];
+    /** Nombre d'invités abonnés. */
+    guests: number;
 }
 
 export interface ShareLibrary {
@@ -80,6 +94,8 @@ export interface SharesOverview {
     max_guests: number;
     defaults: { max_bitrate: number; max_sessions: number };
     items: GuestShare[];
+    lists: TitleList[];
+    max_lists: number;
 }
 
 export interface GuestShareInput {
@@ -88,6 +104,8 @@ export interface GuestShareInput {
     libraries?: string[];
     /** Liste complète : elle remplace l'ancienne. */
     titles?: ShareTitle[];
+    /** Identifiants des listes auxquelles l'invité est abonné (liste complète). */
+    lists?: number[];
     max_bitrate?: number;
     max_sessions?: number;
     expires_at?: string | null;
@@ -157,6 +175,33 @@ export function useDeleteShare() {
     const qc = useQueryClient();
     return useMutation<{ status: string }, Error, number>({
         mutationFn: (id) => apiFetch(`/api/shares/${id}`, { method: "DELETE" }),
+        onSuccess: () => qc.invalidateQueries({ queryKey: SHARES_KEY }),
+    });
+}
+
+// ── Listes de titres réutilisables ──────────────────────────────
+
+export function useCreateTitleList() {
+    const qc = useQueryClient();
+    return useMutation<TitleList, Error, { name: string }>({
+        mutationFn: (body) => apiFetch("/api/shares/lists", { method: "POST", body: JSON.stringify(body) }),
+        onSuccess: () => qc.invalidateQueries({ queryKey: SHARES_KEY }),
+    });
+}
+
+/** Renommer une liste ou remplacer ses titres. `sync: "pending"` : Jellyfin n'a pas tout appliqué aux abonnés. */
+export function useUpdateTitleList() {
+    const qc = useQueryClient();
+    return useMutation<TitleList & { sync: "ok" | "pending" }, Error, { id: number; name?: string; titles?: ShareTitle[] }>({
+        mutationFn: ({ id, ...body }) => apiFetch(`/api/shares/lists/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+        onSuccess: () => qc.invalidateQueries({ queryKey: SHARES_KEY }),
+    });
+}
+
+export function useDeleteTitleList() {
+    const qc = useQueryClient();
+    return useMutation<{ status: string }, Error, number>({
+        mutationFn: (id) => apiFetch(`/api/shares/lists/${id}`, { method: "DELETE" }),
         onSuccess: () => qc.invalidateQueries({ queryKey: SHARES_KEY }),
     });
 }

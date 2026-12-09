@@ -22,6 +22,8 @@ function overview(over: Record<string, unknown> = {}) {
         max_guests: 10,
         defaults: { max_bitrate: 8_000_000, max_sessions: 2 },
         items: [],
+        lists: [],
+        max_lists: 20,
         ...over,
     };
 }
@@ -34,6 +36,7 @@ function guest(over: Record<string, unknown> = {}) {
         libraries: ["lib-movies"],
         scope: "libraries",
         titles: [],
+        lists: [],
         blocked_reason: null,
         max_bitrate: 8_000_000,
         max_sessions: 2,
@@ -273,7 +276,7 @@ test("choisir les titres d'un invité : recherche, ajout, enregistrement", async
     await dialog.getByRole("button", { name: "Enregistrer" }).click();
 
     await expect(dialog).toHaveCount(0);
-    expect(patched).toEqual({ titles: [ROI_LION] });
+    expect(patched).toEqual({ titles: [ROI_LION], lists: [] });
     // Jellyfin n'a pas tout appliqué : on le dit, sans alarmer.
     await expect(page.getByText("Jellyfin n'a pas tout appliqué")).toBeVisible();
     await expect(row).toContainText("Sélection : 1 titre");
@@ -302,7 +305,7 @@ test("titre pas encore disponible : signalé, et retirable", async ({ page }) =>
     await dialog.getByRole("button", { name: "Enregistrer" }).click();
 
     await expect(page.getByText("Sélection enregistrée")).toBeVisible();
-    expect(patched).toEqual({ titles: [EXPANSE] });
+    expect(patched).toEqual({ titles: [EXPANSE], lists: [] });
 });
 
 test("invité bloqué par sécurité : l'état et la raison s'affichent", async ({ page }) => {
@@ -313,4 +316,102 @@ test("invité bloqué par sécurité : l'état et la raison s'affichent", async 
     const row = page.getByTestId("guest-1");
     await expect(row).toContainText("Bloqué par sécurité");
     await expect(row).toContainText(reason);
+});
+
+// ── Listes de titres réutilisables ──────────────────────────────
+
+const KIDS = { id: 7, name: "Dessins animés", titles: [ROI_LION, EXPANSE], guests: 0 };
+
+test("créer une liste : un nom, puis on enchaîne sur le choix de ses titres", async ({ page }) => {
+    let lists: (typeof KIDS)[] = [];
+    let posted: unknown = null;
+    let patched: unknown = null;
+    await mockApi(page, [
+        [/^\/api\/shares$/, () => overview({ lists })],
+        [/^\/api\/media$/, () => ({ items: MEDIA })],
+    ]);
+    await page.route(/\/api\/shares\/lists(\/7)?$/, async (route) => {
+        const req = route.request();
+        if (req.method() === "POST") {
+            posted = req.postDataJSON();
+            lists = [{ ...KIDS, titles: [] }];
+            return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(lists[0]) });
+        }
+        patched = req.postDataJSON();
+        lists = [{ ...KIDS, titles: [ROI_LION] }];
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...lists[0], sync: "ok" }) });
+    });
+
+    await page.goto("/settings/partages");
+    await expect(page.getByText("Aucune liste pour l'instant")).toBeVisible();
+    await page.getByRole("button", { name: "Nouvelle liste" }).click();
+    await page.getByLabel("Nom de la liste").fill("Dessins animés");
+    await page.getByRole("button", { name: "Créer" }).click();
+
+    const picker = page.getByRole("dialog", { name: "Titres de la liste Dessins animés" });
+    await expect(picker).toContainText("Personne n'est encore abonné");
+    expect(posted).toEqual({ name: "Dessins animés" });
+    await picker.getByLabel("Rechercher un film ou une série").fill("roi");
+    await picker.getByRole("button", { name: "Ajouter Le Roi lion" }).click();
+    await picker.getByRole("button", { name: "Enregistrer" }).click();
+
+    await expect(page.getByText("Liste enregistrée")).toBeVisible();
+    expect(patched).toEqual({ titles: [ROI_LION] });
+    const row = page.getByTestId("list-7");
+    await expect(row).toContainText("Dessins animés");
+    await expect(row).toContainText("1 titre · aucun invité abonné");
+});
+
+test("abonner un invité à une liste : ses titres s'ajoutent aux siens", async ({ page }) => {
+    let item = titlesGuest([{ ...ROI_LION, available: true }]);
+    let patched: unknown = null;
+    await mockApi(page, [[/^\/api\/shares$/, () => overview({ items: [item], lists: [{ ...KIDS, guests: item.lists.length }] })]]);
+    await page.route(/\/api\/shares\/1$/, async (route) => {
+        patched = route.request().postDataJSON();
+        item = titlesGuest([{ ...ROI_LION, available: true }], { lists: [7] });
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...item, sync: "ok" }) });
+    });
+
+    await page.goto("/settings/partages");
+    const row = page.getByTestId("guest-1");
+    await expect(row).toContainText("Sélection : 1 titre");
+    await page.getByRole("button", { name: "Choisir les titres de Mamie" }).click();
+    const dialog = page.getByRole("dialog", { name: "Titres de Mamie" });
+    await expect(dialog.getByLabel("Dessins animés")).not.toBeChecked();
+    await dialog.getByLabel("Dessins animés").check();
+    await dialog.getByRole("button", { name: "Enregistrer" }).click();
+
+    await expect(page.getByText("Sélection enregistrée")).toBeVisible();
+    expect(patched).toEqual({ titles: [ROI_LION], lists: [7] });
+    // Le Roi lion est à la fois dans ses titres et dans la liste : compté une fois.
+    await expect(row).toContainText("Sélection : 2 titres (liste : Dessins animés)");
+    await expect(page.getByTestId("list-7")).toContainText("2 titres · 1 invité abonné");
+});
+
+test("invité sans titre propre mais abonné à une liste : pas d'alerte « ne voit rien »", async ({ page }) => {
+    await mockApi(page, [[/^\/api\/shares$/, () => overview({ items: [titlesGuest([], { lists: [7] })], lists: [{ ...KIDS, guests: 1 }] })]]);
+    await page.goto("/settings/partages");
+    await expect(page.getByTestId("guest-1")).toContainText("Sélection : 2 titres");
+    await expect(page.getByText("cet invité ne voit rien")).toHaveCount(0);
+});
+
+test("supprimer une liste : on prévient que les abonnés perdent ses titres", async ({ page }) => {
+    let lists = [{ ...KIDS, guests: 2 }];
+    let deleted = false;
+    await mockApi(page, [[/^\/api\/shares$/, () => overview({ lists })]]);
+    await page.route(/\/api\/shares\/lists\/7$/, async (route) => {
+        deleted = route.request().method() === "DELETE";
+        lists = [];
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok" }) });
+    });
+
+    await page.goto("/settings/partages");
+    await page.getByRole("button", { name: "Supprimer la liste Dessins animés" }).click();
+    const confirm = page.getByRole("dialog");
+    await expect(confirm).toContainText("2 invités y sont abonnés");
+    await confirm.getByRole("button", { name: "Supprimer" }).click();
+
+    await expect(page.getByText("Liste supprimée")).toBeVisible();
+    expect(deleted).toBe(true);
+    await expect(page.getByTestId("list-7")).toHaveCount(0);
 });
