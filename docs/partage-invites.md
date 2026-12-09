@@ -73,6 +73,29 @@ ArrMada te donne un texte à lui envoyer (adresse, identifiant, mot de passe).
 - **Fin de l'accès** : facultative. Passé la date, le compte est coupé tout
   seul (dans le quart d'heure).
 
+### Ce qu'il peut regarder : trois choix
+
+- **Toute la médiathèque**.
+- **Certaines bibliothèques** : par exemple « Films » mais pas « Séries ».
+- **Une sélection de titres** : seulement les films et séries que tu choisis.
+  Après la création, clique sur l'icône de liste de sa ligne (*Choisir les
+  titres*), cherche un titre, **Ajouter**, puis **Enregistrer**. Pour une
+  série, tous les épisodes sont inclus, y compris ceux qui sortiront plus
+  tard. 500 titres au plus par invité.
+
+À savoir sur la sélection de titres :
+
+- Tant que tu n'as rien choisi, l'invité **ne voit rien** (jamais tout).
+- Un titre marqué **« pas encore disponible »** n'est pas encore dans
+  Jellyfin (en cours de téléchargement, ou pas encore analysé). Il apparaîtra
+  chez l'invité tout seul, dans le quart d'heure qui suit son arrivée.
+- Pour y arriver, ArrMada pose une étiquette `arrmada-invite-…` sur les
+  fiches concernées dans Jellyfin. Ne les retire pas à la main : elles sont
+  reposées automatiquement. Tes propres étiquettes ne sont pas touchées.
+- Si tu repasses l'invité sur « Toute la médiathèque » ou sur des
+  bibliothèques, sa sélection est gardée de côté : tu la retrouves en
+  revenant.
+
 Ce qu'un invité ne peut pas faire : télécharger, supprimer, régler quoi que
 ce soit, voir les autres comptes. Il n'a aucun accès à ArrMada.
 
@@ -85,6 +108,9 @@ ce soit, voir les autres comptes. Il n'a aucun accès à ArrMada.
 | Port d'ArrMada ouvert « pour tester » | toute ton installation est exposée | referme-le : le partage n'en a pas besoin |
 | Compte supprimé à la main dans Jellyfin | l'invité apparaît « Introuvable dans Jellyfin » | supprime-le dans ArrMada, puis réinvite |
 | Cinq mots de passe faux de suite | Jellyfin bloque le compte ; l'invité apparaît « Bloqué dans Jellyfin » | clique sur Débloquer, et génère un nouveau mot de passe s'il a perdu le sien |
+| « Jellyfin n'a pas tout appliqué » après un choix de titres | la sélection est enregistrée, mais certaines fiches n'ont pas pu être étiquetées | rien : ArrMada réessaie seul toutes les 15 minutes |
+| Invité « Bloqué par sécurité » | ArrMada a compté ce que ce compte voit dans Jellyfin : plus que sa sélection. Ta version de Jellyfin n'applique pas la restriction par titres ; le compte est coupé plutôt que de tout montrer | mets Jellyfin à jour. En attendant, modifie l'invité et passe-le sur « Certaines bibliothèques » : le blocage est levé aussitôt |
+| Film remplacé par une meilleure version | il disparaît chez l'invité limité à des titres, le temps qu'ArrMada réétiquette la nouvelle fiche | rien : c'est rattrapé dans le quart d'heure |
 | Jellyfin éteint | la page Partages l'indique ; rien ne peut être modifié ni supprimé | redémarre Jellyfin |
 
 ## 6. À qui partager
