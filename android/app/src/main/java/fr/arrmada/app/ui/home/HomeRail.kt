@@ -140,8 +140,8 @@ private val RAIL_TOOLS = listOf(
 
 @Composable
 internal fun HomeRail(model: HomeModel, state: HomeState, absolute: (String?) -> String?, actions: HomeActions, now: LocalDateTime) {
-    var focusKey by remember { mutableStateOf<String?>(null) } // carte ou tuile au focus : elle choisit la carte « à la une »
-    val focus = remember { HomeFocus() }
+    val focus = rememberHomeFocus(model::has) // au retour d'une fiche, le focus revient sur la carte quittée
+    var focusKey by remember { mutableStateOf(focus.restore) } // carte ou tuile au focus : elle choisit la carte « à la une »
     var menuHasFocus by remember { mutableStateOf(false) }
     val shown = model.hero(focusKey)
 
@@ -370,11 +370,12 @@ private fun Featured(hero: Hero?, backdrop: String?, now: LocalDateTime, modifie
 private fun FeaturedText(hero: Hero, modifier: Modifier = Modifier) {
     Column(modifier) {
         if (!hero.kicker.isNullOrBlank()) {
-            Box(Modifier.background(Color(0x334A9EFF), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+            // Pastille grise et texte neutre : le bleu est réservé à ce qui est en cours (progression, élément actif)
+            Box(Modifier.background(Color(0x1FFFFFFF), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
                 Text(
                     hero.kicker.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                    color = ArrColors.AccentText,
+                    color = ArrColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -460,7 +461,8 @@ private fun RailRow(
                 NowTiles(
                     model, absolute, actions, onFocus,
                     modifier = Modifier.fillMaxWidth().padding(start = ContentStart, end = gutter, top = RowPad, bottom = RowPad).height(NowTileHeight),
-                    focus = focus.takeIf { first },
+                    focus = focus,
+                    first = first,
                 )
             }
         } else {
@@ -486,7 +488,7 @@ private fun RailRow(
                             card.onFocus()
                         },
                         onLongClick = card.onLongClick,
-                        modifier = Modifier.startFocus(focus, first && index == 0),
+                        modifier = Modifier.startFocus(focus, first && index == 0, HomeModel.cardKey(row, card)),
                     )
                 }
             }

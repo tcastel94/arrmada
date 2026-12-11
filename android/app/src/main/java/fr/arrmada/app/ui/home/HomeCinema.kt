@@ -102,8 +102,8 @@ private val CINEMA_TABS = listOf(
 
 @Composable
 internal fun HomeCinema(model: HomeModel, state: HomeState, absolute: (String?) -> String?, actions: HomeActions, now: LocalDateTime) {
-    var focusKey by remember { mutableStateOf<String?>(null) } // carte ou tuile au focus : elle choisit le héros
-    val focus = remember { HomeFocus() }
+    val focus = rememberHomeFocus(model::has) // au retour d'une fiche, le focus revient sur la carte quittée
+    var focusKey by remember { mutableStateOf(focus.restore) } // carte ou tuile au focus : elle choisit le héros
     var menuHasFocus by remember { mutableStateOf(false) }
     var plus by remember { mutableStateOf(false) } // menu « Plus » ouvert
     val shown = model.hero(focusKey)
@@ -197,7 +197,7 @@ private fun CinemaHero(hero: Hero) {
             Text(
                 hero.kicker.uppercase(),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.9.sp),
-                color = ArrColors.AccentText,
+                color = ArrColors.TextSecondary, // le bleu est réservé à ce qui est en cours (progression, élément actif)
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -291,7 +291,8 @@ private fun CinemaRow(
             NowTiles(
                 model, absolute, actions, onFocus,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = RowPad).height(cardHeight(CardWidth)),
-                focus = focus.takeIf { first },
+                focus = focus,
+                first = first,
             )
         } else {
             LazyRow(
@@ -312,7 +313,7 @@ private fun CinemaRow(
                             card.onFocus()
                         },
                         onLongClick = card.onLongClick,
-                        modifier = Modifier.startFocus(focus, first && index == 0),
+                        modifier = Modifier.startFocus(focus, first && index == 0, HomeModel.cardKey(row, card)),
                     )
                 }
             }

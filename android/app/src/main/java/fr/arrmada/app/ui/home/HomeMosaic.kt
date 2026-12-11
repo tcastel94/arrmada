@@ -97,9 +97,11 @@ private const val GREETING_WITH_DATE = 16
 /** « vendredi 11 décembre » */
 private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
+/** Clé de la grande tuile, pour lui rendre le focus au retour d'une fiche. */
+private const val FEATURED = "mosaic/featured"
+
 @Composable
 internal fun HomeMosaic(model: HomeModel, state: HomeState, absolute: (String?) -> String?, actions: HomeActions, now: LocalDateTime) {
-    val focus = remember { HomeFocus() }
     var menuHasFocus by remember { mutableStateOf(false) }
     var plus by remember { mutableStateOf(false) } // menu « Plus » ouvert
     val featured = model.featured
@@ -113,6 +115,14 @@ internal fun HomeMosaic(model: HomeModel, state: HomeState, absolute: (String?) 
                 model.featuredRow -> row.cards.filterNot { it.key == featured?.key }.takeIf { it.isNotEmpty() }?.let { HomeRow(row.row, it) }
                 else -> row
             }
+        }
+    }
+    // Au retour d'une fiche, le focus revient sur la tuile ou la carte quittée, si elle est toujours là
+    val focus = rememberHomeFocus { key ->
+        when (key) {
+            FEATURED -> featured != null
+            HomeModel.TONIGHT, HomeModel.DOWNLOADS -> true // les deux tuiles sont toujours en haut
+            else -> rows.any { row -> row.cards.any { HomeModel.cardKey(row, it) == key } }
         }
     }
 
@@ -192,20 +202,21 @@ internal fun HomeMosaic(model: HomeModel, state: HomeState, absolute: (String?) 
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (featured != null) {
-                        FeaturedTile(featured, Modifier.weight(1f).fillMaxHeight().startFocus(focus, true))
+                        FeaturedTile(featured, Modifier.weight(1f).fillMaxHeight().startFocus(focus, true, FEATURED))
                     }
                     // Médiathèque vide : pas de grande tuile, les deux autres se partagent la largeur
                     NowTiles(
                         model, absolute, actions,
                         onFocus = {}, // pas de héros dans ce thème : la grande tuile ne change pas avec le focus
                         modifier = if (featured != null) Modifier.width(SideWidth).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight(),
-                        focus = focus.takeIf { featured == null },
+                        focus = focus,
+                        first = featured == null,
                         tinted = true,
                         vertical = featured != null,
                     )
                 }
             },
-        ) { _, row -> MosaicRow(row) }
+        ) { _, row -> MosaicRow(row, focus) }
     }
 
     if (plus) PlusMenu(actions.go) { plus = false }
@@ -319,7 +330,7 @@ private fun FeaturedTile(card: HomeCard, modifier: Modifier = Modifier) {
 
 /** Une rangée : son nom, puis ses affiches, titre et sous-titre écrits dessous. */
 @Composable
-private fun MosaicRow(row: HomeRow) {
+private fun MosaicRow(row: HomeRow, focus: HomeFocus) {
     var active by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("row-" + row.row.id).onFocusChanged { active = it.hasFocus }) {
         Box(Modifier.height(RowHead).padding(start = gutter), contentAlignment = Alignment.CenterStart) {
@@ -346,6 +357,7 @@ private fun MosaicRow(row: HomeRow) {
                     onClick = card.onClick,
                     onFocus = card.onFocus,
                     onLongClick = card.onLongClick,
+                    modifier = Modifier.startFocus(focus, false, HomeModel.cardKey(row, card)), // retenue : le focus y revient au retour d'une fiche
                 )
             }
         }

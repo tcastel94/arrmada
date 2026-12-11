@@ -363,6 +363,9 @@ class HomeModel(
     /** Héros de l'élément au focus ; clé inconnue (carte disparue au rechargement) : le héros par défaut. */
     fun hero(focus: String?): Hero? = focus?.let { heroes[it] } ?: default
 
+    /** La carte ou la tuile [key] est-elle toujours à l'accueil ? (focus rendu au retour d'une fiche) */
+    fun has(key: String): Boolean = key in heroes
+
     companion object {
         const val TONIGHT = "now/tonight"
         const val DOWNLOADS = "now/downloads"

@@ -30,7 +30,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -90,12 +93,52 @@ import java.time.LocalDateTime
  *  - [placed] : le focus de départ n'est posé qu'une fois par affichage de
  *    l'accueil ; une rangée qui arrive plus tard (les sagas) ne le vole pas ;
  *  - [menu] : l'entrée « Accueil » du menu, où la touche Retour ramène ;
- *  - [lastRow] : la rangée qui avait le focus en dernier (voir [rememberedRow]).
+ *  - [lastRow] : la rangée qui avait le focus en dernier (voir [rememberedRow]) ;
+ *  - [last] : la carte ou la tuile qui avait le focus en dernier. C'est la
+ *    seule chose rangée quand on quitte l'accueil (fiche ouverte, lecture,
+ *    autre écran), comme l'appli range déjà la position de défilement ;
+ *  - [restore] : au retour, l'élément à qui rendre le focus (voir [rememberHomeFocus]).
  */
-class HomeFocus {
+class HomeFocus(saved: String? = null, val restore: String? = null) {
     val menu = FocusRequester()
     var placed = false
     var lastRow: FocusRequester? = null
+    var last: String? = saved
+}
+
+/**
+ * Le [HomeFocus] de l'accueil, qui survit à une visite ailleurs.
+ *
+ * Pourquoi : en revenant d'une fiche, l'accueil est redessiné de zéro mais
+ * sa liste revient défilée là où on l'avait laissée (c'est l'appli qui la
+ * range). Le focus de départ visait la première carte… qui n'est souvent
+ * plus à l'écran : focus nulle part, la télécommande ne répondait plus.
+ * Désormais on range aussi la clé de la carte quittée et c'est elle qui
+ * reprend le focus. [known] dit si cette clé existe encore (une carte
+ * « Reprendre » disparaît quand on a fini le film) ; sinon, départ normal.
+ *
+ * Filet de sécurité (TV) : si rien n'a pris le focus trois images après
+ * l'affichage (carte retenue plus à l'écran, rangées masquées entre-temps),
+ * il va sur « Accueil » dans le menu. Jamais d'accueil sans focus.
+ */
+@Composable
+fun rememberHomeFocus(known: (String) -> Boolean): HomeFocus {
+    val focus = rememberSaveable(
+        saver = Saver<HomeFocus, String>(
+            save = { it.last },
+            restore = { key -> HomeFocus(saved = key, restore = key.takeIf(known)) },
+        ),
+    ) { HomeFocus() }
+    if (!LocalScreen.current.isTouch) {
+        LaunchedEffect(focus) {
+            repeat(3) { withFrameNanos { } }
+            if (!focus.placed) {
+                focus.placed = true
+                runCatching { focus.menu.requestFocus() }
+            }
+        }
+    }
+    return focus
 }
 
 /**
@@ -126,16 +169,26 @@ internal fun Modifier.rememberedRow(focus: HomeFocus): Modifier {
 }
 
 /**
- * À poser sur le tout premier élément de l'accueil ([first]) : il prend le
- * focus dès qu'il est à l'écran. La demande part de l'élément lui-même et
- * non de l'écran : dans une liste, une carte n'existe qu'une fois affichée,
- * la demander plus tôt ne donnait rien (focus nulle part au lancement).
+ * À poser sur chaque carte et tuile de l'accueil, et sur l'entrée « Accueil »
+ * du menu :
+ *  - [key] : le nom de l'élément (clé de carte, [HomeModel.TONIGHT]…). Il est
+ *    retenu quand l'élément prend le focus ; au retour sur l'accueil, c'est
+ *    l'élément retenu qui reprend le focus ([HomeFocus.restore]) ;
+ *  - [first] : le tout premier élément de l'accueil, qui prend le focus au
+ *    lancement (ou quand il n'y a rien à reprendre).
+ * La demande part de l'élément lui-même et non de l'écran : dans une liste,
+ * une carte n'existe qu'une fois affichée, la demander plus tôt ne donnait
+ * rien (focus nulle part au lancement).
  * Téléphone / tablette : rien, on y touche l'écran, un contour de focus
- * posé d'office sur la première carte n'aurait pas de sens.
+ * posé d'office sur une carte n'aurait pas de sens.
  */
 @Composable
-fun Modifier.startFocus(focus: HomeFocus, first: Boolean): Modifier {
-    if (!first || LocalScreen.current.isTouch) return this
+fun Modifier.startFocus(focus: HomeFocus, first: Boolean, key: String? = null): Modifier {
+    if (LocalScreen.current.isTouch) return this
+    val tracked = if (key == null) this else this.onFocusChanged { if (it.hasFocus) focus.last = key }
+    // Rien à reprendre : le premier élément ; sinon, seulement l'élément retenu
+    val mine = if (focus.restore != null) key == focus.restore else first
+    if (!mine) return tracked
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (!focus.placed) {
@@ -143,7 +196,7 @@ fun Modifier.startFocus(focus: HomeFocus, first: Boolean): Modifier {
             runCatching { requester.requestFocus() }
         }
     }
-    return this.focusRequester(requester)
+    return tracked.focusRequester(requester)
 }
 
 /**
@@ -284,8 +337,10 @@ val NowTileHeight = 112.dp
  * que [modifier] leur donne, côte à côte ou l'une sous l'autre ([vertical]).
  *
  * [onFocus] reçoit la clé de la tuile ([HomeModel.TONIGHT],
- * [HomeModel.DOWNLOADS]) : le gabarit en tire le héros. [focus] non null :
- * la première tuile prend le focus de départ (rangée placée en tête).
+ * [HomeModel.DOWNLOADS]) : le gabarit en tire le héros. [focus] : le focus
+ * de l'accueil (les tuiles sont retenues au départ, et reprennent le focus au
+ * retour) ; [first] : la rangée est en tête, la première tuile prend le
+ * focus de départ.
  * [tinted] : fond teinté par la première affiche (thème Mosaïque).
  */
 @Composable
@@ -296,6 +351,7 @@ fun NowTiles(
     onFocus: (String) -> Unit,
     modifier: Modifier = Modifier,
     focus: HomeFocus? = null,
+    first: Boolean = false,
     tinted: Boolean = false,
     vertical: Boolean = false,
 ) {
@@ -314,7 +370,7 @@ fun NowTiles(
             lines = if (vertical) 2 else 1,
             onClick = { actions.go("tonight") },
             onFocus = { onFocus(HomeModel.TONIGHT) },
-            modifier = if (focus != null) share.startFocus(focus, true) else share,
+            modifier = if (focus != null) share.startFocus(focus, first, HomeModel.TONIGHT) else share,
         )
         NowTile(
             tag = "tile-downloads",
@@ -328,7 +384,7 @@ fun NowTiles(
             lines = if (vertical) 2 else 1,
             onClick = { actions.go("queue") },
             onFocus = { onFocus(HomeModel.DOWNLOADS) },
-            modifier = share,
+            modifier = if (focus != null) share.startFocus(focus, false, HomeModel.DOWNLOADS) else share,
         )
     }
     if (vertical) {
@@ -370,7 +426,7 @@ private fun NowTile(
                 Text(
                     label.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.3.sp),
-                    color = ArrColors.AccentText,
+                    color = ArrColors.TextSecondary, // le bleu est réservé à ce qui est en cours (progression, élément actif)
                     maxLines = 1,
                 )
                 Text(

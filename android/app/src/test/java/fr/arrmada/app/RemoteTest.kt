@@ -1,6 +1,8 @@
 package fr.arrmada.app
 
 import android.content.pm.ActivityInfo
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -18,6 +20,11 @@ import fr.arrmada.app.ui.settings.ThemeSetting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.tv.material3.Text
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -66,6 +73,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import java.time.LocalDateTime
 import kotlin.math.abs
 
@@ -140,6 +148,37 @@ abstract class RemoteHarness {
     /** Thème imposé après coup (changement de thème accueil ouvert) ; null : celui donné à [show]. */
     protected var liveTheme by mutableStateOf<UiTheme?>(null)
 
+    /** Heure imposée après coup (la minute qui passe, accueil ouvert) ; null : [evening]. */
+    protected var liveNow by mutableStateOf<LocalDateTime?>(null)
+
+    /** Vrai : l'accueil est quitté (une fiche est ouverte par-dessus, dans l'appli). */
+    protected var away by mutableStateOf(false)
+
+    /** Ce que dit l'élément au focus (textes et descriptions fusionnés), pour le retrouver après coup. */
+    protected fun focusedLabel(): String {
+        val node = focused().fetchSemanticsNode()
+        val texts = node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+        val descriptions = node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
+        return (texts + descriptions).joinToString(" | ")
+    }
+
+    /**
+     * Part la plus « bleue » des lettres d'un texte : moyenne de (bleu − rouge)
+     * sur les pixels les plus clairs du texte (le cœur des lettres, le fond est
+     * sombre). Accent #8CC4FF : ≈ 115 ; blanc ou gris : ≈ 0.
+     */
+    protected fun blueness(text: String): Int {
+        // Capture Roborazzi (celle des captures d'écran) : la copie de pixels de Compose n'existe pas sous Robolectric
+        val file = File("build/tmp/couleur/${text.hashCode()}.png")
+        rule.onAllNodes(hasText(text), useUnmergedTree = true).onFirst().captureRoboImage(file.path)
+        val image = BitmapFactory.decodeFile(file.path)
+        val pixels = buildList {
+            for (x in 0 until image.width) for (y in 0 until image.height) add(image.getPixel(x, y))
+        }
+        val bright = pixels.sortedByDescending { Color.red(it) + Color.green(it) + Color.blue(it) }.take(maxOf(1, pixels.size / 50))
+        return bright.map { Color.blue(it) - Color.red(it) }.average().toInt()
+    }
+
     /**
      * Affiche l'accueil dans [theme], comme au lancement de l'appli.
      *
@@ -148,7 +187,16 @@ abstract class RemoteHarness {
      * classe au nom accentué, que la machine de build refuse d'écrire.
      */
     protected fun show(theme: UiTheme, state: HomeState = fullState(), actions: HomeActions = actions()) {
-        rule.setContent { ArrMadaTheme(liveTheme ?: theme) { HomeContent(state, { it }, {}, actions, now = evening) } }
+        rule.setContent {
+            ArrMadaTheme(liveTheme ?: theme) {
+                // Comme la navigation de l'appli : l'accueil quitté (fiche ouverte) sort de l'écran,
+                // ce qu'il a mis de côté (rememberSaveable : défilement, élément au focus) l'attend
+                val saved = rememberSaveableStateHolder()
+                if (away) Text("Fiche ouverte") else saved.SaveableStateProvider("home") {
+                    HomeContent(state, { it }, {}, actions, now = liveNow ?: evening)
+                }
+            }
+        }
         rule.waitForIdle()
     }
 
@@ -350,6 +398,22 @@ class RemoteTest(private val theme: UiTheme) : RemoteHarness() {
     }
 
     @Test
+    fun `retour sur l'accueil après une fiche, le focus revient sur la carte quittée`() {
+        show(theme)
+        // Deux rangées plus bas, deuxième élément : ni la première carte, ni une rangée déjà à l'écran au départ
+        press(Key.DirectionDown, times = 2)
+        press(Key.DirectionRight)
+        val left = focusedLabel()
+        assertFalse("le parcours doit quitter la première carte", left.contains("Dune"))
+        away = true // OK : la fiche s'ouvre, l'accueil sort de l'écran
+        rule.waitForIdle()
+        away = false // Retour
+        rule.waitForIdle()
+        rule.onAllNodes(isFocused()).assertCountEquals(1)
+        assertEquals(left, focusedLabel())
+    }
+
+    @Test
     fun `changer de thème accueil ouvert, le focus est reposé`() {
         show(theme)
         press(toTiles)
@@ -402,6 +466,43 @@ class RemoteThemeTest : RemoteHarness() {
 
     /** Largeur du menu latéral, en dp (64 replié, 276 déplié). */
     private fun railWidth(): Float = rule.onNodeWithTag("menu").fetchSemanticsNode().boundsInRoot.width / rule.density.density
+
+    @Test
+    fun `Classique, le héros ne se refait pas quand la minute change`() {
+        show(UiTheme.CLASSIC)
+        // Titre en texte ou en logo (description) : chaque héros affiché compte une fois de plus
+        val dune = hasText("Dune") or hasContentDescription("Dune")
+        val before = rule.onAllNodes(dune, useUnmergedTree = true).fetchSemanticsNodes().size
+        // « fini vers 22:40 » devient « 22:41 » : le héros ne doit pas repartir en fondu pour ça
+        rule.mainClock.autoAdvance = false
+        liveNow = evening.plusMinutes(1)
+        Snapshot.sendApplyNotifications() // horloge de test figée : signaler l'écriture à Compose
+        rule.mainClock.advanceTimeBy(100) // en plein fondu, s'il y en avait un
+        val during = rule.onAllNodes(dune, useUnmergedTree = true).fetchSemanticsNodes().size
+        rule.mainClock.autoAdvance = true
+        assertEquals("un second héros « Dune » est apparu : fondu sans raison", before, during)
+    }
+
+    @Test
+    fun `bleu réservé à ce qui est en cours, surtitres et étiquettes de tuiles en neutre`() {
+        // Cinéma : surtitre du héros (nom de la rangée), étiquettes des tuiles
+        show(UiTheme.CINEMA)
+        assertTrue("surtitre du héros Cinéma en bleu", blueness("REPRENDRE") < 40)
+        assertTrue("étiquette « Ce soir » en bleu", blueness("CE SOIR") < 40)
+        assertTrue("étiquette « Téléchargements » en bleu", blueness("TÉLÉCHARGEMENTS") < 40)
+    }
+
+    @Test
+    fun railKickerColour() {
+        show(UiTheme.RAIL)
+        assertTrue("surtitre de la carte à la une (Rail) en bleu", blueness("REPRENDRE") < 40)
+    }
+
+    @Test
+    fun mosaicMovieKickerColour() {
+        showMovie(UiTheme.MOSAIC)
+        assertTrue("surtitre de la fiche Mosaïque en bleu", blueness("FILM  ·  SCIENCE-FICTION  ·  2021") < 40)
+    }
 
     @Test
     fun `thème changé à chaud Cinéma, Rail, Mosaïque puis Classique, un élément a toujours le focus`() {

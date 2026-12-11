@@ -58,8 +58,8 @@ import fr.arrmada.app.ui.theme.ArrColors
 
 @Composable
 internal fun HomeClassic(model: HomeModel, state: HomeState, absolute: (String?) -> String?, actions: HomeActions) {
-    var focusKey by remember { mutableStateOf<String?>(null) } // carte ou tuile au focus : elle choisit le héros
-    val focus = remember { HomeFocus() }
+    val focus = rememberHomeFocus(model::has) // au retour d'une fiche, le focus revient sur la carte quittée
+    var focusKey by remember { mutableStateOf(focus.restore) } // carte ou tuile au focus : elle choisit le héros
     var menuHasFocus by remember { mutableStateOf(false) }
     val shown = model.hero(focusKey)
 
@@ -118,6 +118,9 @@ internal fun HomeClassic(model: HomeModel, state: HomeState, absolute: (String?)
             AnimatedContent(
                 targetState = shown,
                 transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(200)) },
+                // Même titre (le héros est recalculé chaque minute pour « il reste 42 min ») :
+                // le texte se met à jour sur place, sans fondu
+                contentKey = { it?.let { hero -> hero.kicker + "/" + hero.title } },
                 label = "hero",
                 modifier = Modifier.padding(start = gutter, top = 22.dp).height(178.dp),
             ) { current ->
@@ -151,7 +154,8 @@ internal fun HomeClassic(model: HomeModel, state: HomeState, absolute: (String?)
                                         .fillMaxWidth()
                                         .padding(horizontal = gutter, vertical = 10.dp)
                                         .height(if (phone) NowTileHeight * 2 + 12.dp else NowTileHeight),
-                                    focus = focus.takeIf { first },
+                                    focus = focus,
+                                    first = first,
                                     vertical = phone,
                                 )
                             }
@@ -168,7 +172,7 @@ internal fun HomeClassic(model: HomeModel, state: HomeState, absolute: (String?)
                                         card.onFocus()
                                     },
                                     onLongClick = card.onLongClick,
-                                    modifier = Modifier.startFocus(focus, first && card === row.cards.first()),
+                                    modifier = Modifier.startFocus(focus, first && card === row.cards.first(), HomeModel.cardKey(row, card)),
                                 )
                             }
                             // Les autres rangées : affiches
@@ -184,7 +188,7 @@ internal fun HomeClassic(model: HomeModel, state: HomeState, absolute: (String?)
                                     onLongClick = card.onLongClick,
                                     tag = card.tag,
                                     progress = card.progress?.takeIf { row.row == HomeLayoutLogic.Row.SAGAS },
-                                    modifier = Modifier.startFocus(focus, first && card === row.cards.first()),
+                                    modifier = Modifier.startFocus(focus, first && card === row.cards.first(), HomeModel.cardKey(row, card)),
                                 )
                             }
                         }

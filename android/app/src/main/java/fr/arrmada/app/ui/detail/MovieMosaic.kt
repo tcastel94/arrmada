@@ -58,7 +58,7 @@ internal fun MovieMosaic(view: MovieView) {
                 Text(
                     kicker(m),
                     style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp),
-                    color = ArrColors.AccentText,
+                    color = ArrColors.TextSecondary, // le bleu est réservé à ce qui est en cours (progression, élément actif)
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

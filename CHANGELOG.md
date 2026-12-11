@@ -18,11 +18,13 @@ L'accueil et la fiche film de l'appli TV sont refaits pour la Shield ([ADR-025](
 - **Thème Rail** : menu latéral qui se déplie au focus (Gauche pour l'ouvrir, Droite revient sur la vignette quittée), carte « à la une », titres sous les vignettes ; fiche avec l'affiche à gauche et une carte par ligne technique
 - **Thème Mosaïque** : grandes tuiles Reprendre, Ce soir et Téléchargements, puis les rangées en affiches ; fiche avec un grand titre, le boîtier et son disque, des tuiles Notes, Image, Son, Sous-titres
 - **Fiche film par thème** : mêmes boutons et mêmes règles partout (Reprendre au bon endroit, Depuis le début, Bande-annonce, Ma liste, OK sur un acteur ouvre sa filmographie), mise en page propre à chaque thème
+- Le bleu ne sert qu'à ce qui est en cours (progression, élément actif) : surtitres (« REPRENDRE », « FILM · SCIENCE-FICTION · 2021 ») et étiquettes des tuiles en gris clair
 - Polices embarquées dans l'APK (Geist, Unbounded, DM Sans, Bricolage Grotesque, Playfair Display ; licence OFL, `android/licenses/`) : rien n'est téléchargé au lancement
-- 77 tests « télécommande » sans appareil (touches simulées, élément au focus vérifié) dans les quatre thèmes : focus de départ sur le premier titre à reprendre, tuiles, menu, Réglages atteignables même sur un accueil vide, Retour, thème changé accueil ouvert, boutons de la fiche film, réglage Thème
+- 85 tests « télécommande » sans appareil (touches simulées, élément au focus vérifié) dans les quatre thèmes : focus de départ sur le premier titre à reprendre, tuiles, menu, Réglages atteignables même sur un accueil vide, Retour, retour d'une fiche, thème changé accueil ouvert, boutons de la fiche film, réglage Thème, couleur des surtitres
 
 #### Changed
 - Sur l'accueil TV, **Retour ramène le focus sur le menu** dans tous les thèmes ; un second Retour quitte l'appli
+- **En revenant d'une fiche, le focus revient sur la carte quittée** (avant : sur la première carte, souvent plus à l'écran, et la télécommande ne répondait plus). Carte disparue entre-temps (film fini) : le focus va sur « Accueil » dans le menu
 - Téléphone et tablette : mise en page inchangée, seule la police suit le thème
 - Cartes de piste (Sous-titres, Réglages audio) un peu plus larges : « Audiodescription · Dolby Digital · Stéréo » tient sur une ligne avec les nouvelles polices
 
