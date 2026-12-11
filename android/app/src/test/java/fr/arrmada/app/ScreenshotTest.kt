@@ -263,13 +263,46 @@ class ScreenshotTest {
     fun fiche() {
         // Film commencé, dans « Ma liste », avec bande-annonce : la rangée de
         // boutons défile au lieu d'écraser « Bande-annonce »
-        captureRoboImage(shot("02-fiche-film")) {
-            ArrMadaTheme {
+        ficheTheme("02-fiche-film", UiTheme.CINEMA)
+    }
+
+    @Test
+    fun ficheRail() {
+        ficheTheme("44-fiche-film-rail", UiTheme.RAIL)
+    }
+
+    @Test
+    fun ficheMosaique() {
+        ficheTheme("46-fiche-film-mosaique", UiTheme.MOSAIC)
+    }
+
+    @Test
+    fun ficheClassique() {
+        ficheTheme("49-fiche-film-classique", UiTheme.CLASSIC)
+    }
+
+    /** La même fiche (Dune commencé, dans « Ma liste », bande-annonce connue) dans le gabarit de [theme]. */
+    private fun ficheTheme(name: String, theme: UiTheme) {
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
                 MovieContent(
                     dune, play, noAbsolute, onPlay = { _, _ -> },
                     onTrailer = {},
                     extraActions = { fr.arrmada.app.ui.components.ArrButton("Dans ma liste", {}, leading = "✓") },
+                    now = evening,
                 )
+            }
+        }
+    }
+
+    @Test
+    fun reglagesTheme() {
+        // Réglages › Thème : une pastille par thème, ✓ sur l'actuel, sa description dessous
+        captureRoboImage(shot("51-reglages-theme")) {
+            ArrMadaTheme {
+                Column(Modifier.fillMaxSize().background(fr.arrmada.app.ui.theme.ArrColors.Night).padding(48.dp)) {
+                    fr.arrmada.app.ui.settings.ThemeSetting(current = UiTheme.CINEMA, touch = false, onPick = {})
+                }
             }
         }
     }
@@ -303,7 +336,7 @@ class ScreenshotTest {
             images = dune.images.copy(discart = "https://img/disc-dune"),
         )
         captureRoboImage(shot("15-fiche-film-bluray")) {
-            ArrMadaTheme { MovieContent(bluray, play, noAbsolute, onPlay = { _, _ -> }) }
+            ArrMadaTheme(UiTheme.CLASSIC) { MovieContent(bluray, play, noAbsolute, onPlay = { _, _ -> }) }
         }
     }
 
@@ -312,7 +345,7 @@ class ScreenshotTest {
         // Suivi par Radarr, pas encore téléchargé : boîtier transparent
         val missing = dune.copy(hasFile = false, file = null)
         captureRoboImage(shot("16-fiche-film-absent")) {
-            ArrMadaTheme { MovieContent(missing, null, noAbsolute, onPlay = { _, _ -> }) }
+            ArrMadaTheme(UiTheme.CLASSIC) { MovieContent(missing, null, noAbsolute, onPlay = { _, _ -> }) }
         }
     }
 

@@ -2,6 +2,19 @@ package fr.arrmada.app
 
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import fr.arrmada.app.data.FileInfo
+import fr.arrmada.app.data.Images
+import fr.arrmada.app.data.MovieDetail
+import fr.arrmada.app.data.Person
+import fr.arrmada.app.data.PlayInfo
+import fr.arrmada.app.data.Ratings
+import fr.arrmada.app.data.Resume
+import fr.arrmada.app.ui.detail.MovieContent
+import fr.arrmada.app.ui.settings.ThemeSetting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -134,6 +147,58 @@ abstract class RemoteHarness {
      */
     protected fun show(theme: UiTheme, state: HomeState = fullState(), actions: HomeActions = actions()) {
         rule.setContent { ArrMadaTheme(liveTheme ?: theme) { HomeContent(state, { it }, {}, actions, now = evening) } }
+        rule.waitForIdle()
+    }
+
+    // ── Fiche film ──
+
+    /** Positions de départ demandées au lecteur, et le reste de ce que la fiche a déclenché. */
+    protected val played = mutableListOf<Int>()
+    protected val persons = mutableListOf<Long>()
+    protected var trailers = 0
+    protected var downloads = 0
+
+    protected val dune = MovieDetail(
+        id = 1, title = "Dune", year = 2021, runtime = 155, certification = "Tous publics", tmdbId = 438631, hasFile = true,
+        genres = listOf("Science-fiction", "Aventure"), overview = "Paul Atréides doit se rendre sur la planète la plus dangereuse de l’univers.",
+        ratings = Ratings(tmdb = 7.8, imdb = 8.0, rottenTomatoes = 83.0),
+        images = Images(fanart = "https://img/fanart-dune", poster = "https://img/poster-dune"),
+        file = FileInfo(quality = "Bluray-2160p", dynamicRangeType = "DV HDR10", audioCodec = "TrueHD Atmos", audioChannels = 7.1),
+        cast = listOf("Timothée Chalamet" to "Paul Atréides", "Rebecca Ferguson" to "Lady Jessica", "Zendaya" to "Chani")
+            .mapIndexed { i, (name, role) -> Person(name = name, character = role, photo = "https://img/c$i", tmdbId = 500L + i) },
+    )
+
+    /** Dune commencé à 42 min 10 s, lisible. */
+    protected val startedPlay = PlayInfo(status = "ok", itemId = "abc", title = "Dune", duration = 9300, resume = Resume(position = 2530, watched = false))
+
+    /** Affiche la fiche de [movie] dans [theme], comme à son ouverture depuis l'accueil. */
+    protected fun showMovie(theme: UiTheme, movie: MovieDetail = dune, play: PlayInfo? = startedPlay) {
+        rule.setContent {
+            ArrMadaTheme(theme) {
+                MovieContent(
+                    movie, play, { it },
+                    onPlay = { _, start -> played += start },
+                    onDownload = { downloads++ },
+                    onTrailer = { trailers++ },
+                    onPerson = { persons += it },
+                    now = evening,
+                )
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    // ── Réglages › Thème ──
+
+    /** Thème choisi dans le réglage (null : aucun choix encore). */
+    protected var picked by mutableStateOf<UiTheme?>(null)
+
+    protected fun showThemeSetting(current: UiTheme, touch: Boolean = false) {
+        rule.setContent {
+            ArrMadaTheme(current) {
+                Column(Modifier.padding(48.dp)) { ThemeSetting(current = picked ?: current, touch = touch, onPick = { picked = it }) }
+            }
+        }
         rule.waitForIdle()
     }
 
@@ -419,5 +484,105 @@ class RemoteThemeTest : RemoteHarness() {
         focused().assert(hasTestTag("tile-featured") and labelled("Dune")) // premier des ajouts récents
         press(Key.DirectionCenter)
         assertEquals(listOf("Dune"), opened)
+    }
+}
+
+/** La fiche film, dans les quatre thèmes : mêmes actions, même ordre, même focus de départ. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class MovieRemoteTest(private val theme: UiTheme) : RemoteHarness() {
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun themes(): List<Array<Any>> = UiTheme.entries.map { arrayOf<Any>(it) }
+    }
+
+    @Test
+    fun `film commencé, le focus est sur Reprendre, OK reprend où on en était`() {
+        showMovie(theme)
+        focused().assert(labelled("Reprendre à 42:10"))
+        press(Key.DirectionCenter)
+        assertEquals(listOf(2530), played)
+    }
+
+    @Test
+    fun `Droite mène à Depuis le début puis à Bande-annonce`() {
+        showMovie(theme)
+        press(Key.DirectionRight)
+        focused().assert(labelled("Depuis le début"))
+        press(Key.DirectionCenter)
+        assertEquals(listOf(0), played)
+        moveUntil(Key.DirectionRight, labelled("Bande-annonce"), max = 3)
+        press(Key.DirectionCenter)
+        assertEquals(1, trailers)
+    }
+
+    @Test
+    fun `Bas mène à la distribution, OK sur un acteur ouvre sa filmographie`() {
+        showMovie(theme)
+        moveUntil(Key.DirectionDown, labelled("Timothée Chalamet"), max = 4)
+        press(Key.DirectionCenter)
+        assertEquals(listOf(500L), persons)
+    }
+
+    @Test
+    fun `film jamais commencé, le focus est sur Lire`() {
+        showMovie(theme, play = startedPlay.copy(resume = Resume()))
+        focused().assert(labelled("Lire"))
+        press(Key.DirectionCenter)
+        assertEquals(listOf(0), played)
+    }
+
+    @Test
+    fun `film pas encore téléchargé, le focus est sur Télécharger`() {
+        showMovie(theme, movie = dune.copy(hasFile = false, file = null), play = null)
+        focused().assert(labelled("Télécharger"))
+        press(Key.DirectionCenter)
+        assertEquals(1, downloads)
+        assertEquals(emptyList<Int>(), played)
+    }
+}
+
+/** Réglages › Thème. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class ThemeSettingTest : RemoteHarness() {
+
+    @Test
+    fun `une pastille par thème, la coche sur le thème actuel`() {
+        showThemeSetting(UiTheme.RAIL)
+        UiTheme.entries.forEach { rule.onNode(hasText(it.label, substring = true)).assertExists() }
+        rule.onNode(hasText("✓", substring = true) and labelled("Rail")).assertExists()
+        rule.onAllNodes(hasText("✓", substring = true)).assertCountEquals(1)
+        // Sans focus : la description du thème actuel
+        rule.onNode(hasText(UiTheme.RAIL.description)).assertExists()
+    }
+
+    @Test
+    fun `au focus, la description du thème survolé, OK l'applique`() {
+        showThemeSetting(UiTheme.CINEMA)
+        moveUntil(Key.DirectionRight, labelled("Mosaïque"), max = 4)
+        rule.onNode(hasText(UiTheme.MOSAIC.description)).assertExists()
+        assertEquals(null, picked) // survoler ne change rien
+        press(Key.DirectionCenter)
+        assertEquals(UiTheme.MOSAIC, picked)
+        rule.onNode(hasText("✓", substring = true) and labelled("Mosaïque")).assertExists()
+    }
+
+    @Test
+    fun `sur la TV, pas de mise en garde, au tactile, la mise en page reste celle du téléphone`() {
+        showThemeSetting(UiTheme.CINEMA, touch = false)
+        rule.onAllNodes(hasText("pour la TV", substring = true)).assertCountEquals(0)
+    }
+
+    @Test
+    fun themeSettingTouch() {
+        showThemeSetting(UiTheme.CINEMA, touch = true)
+        rule.onNode(hasText("pour la TV", substring = true)).assertExists()
     }
 }
