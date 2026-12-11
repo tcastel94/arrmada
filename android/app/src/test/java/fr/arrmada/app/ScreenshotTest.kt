@@ -417,6 +417,13 @@ class ScreenshotTest {
     @Test
     fun menuPauseRail() = pauseShot("54-menu-pause-rail", UiTheme.RAIL)
 
+    @Test
+    fun menuPauseMosaique() = pauseShot("55-menu-pause-mosaique", UiTheme.MOSAIC)
+
+    @Test
+    fun menuPauseMosaiqueTitreLong() =
+        pauseShot("56-menu-pause-mosaique-titre-long", UiTheme.MOSAIC, dune.toMeta().copy(title = "Les Aventures extraordinaires d'Adèle B."))
+
     /** Pistes d'un film : Atmos (anglais), DD+ 5.1 VFF choisie, DTS-HD VFQ illisible ; sous-titres. */
     private fun sampleTracks(): Tracks {
         fun audio(mime: String, lang: String, channels: Int, label: String? = null) =

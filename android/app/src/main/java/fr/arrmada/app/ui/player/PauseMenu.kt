@@ -352,7 +352,8 @@ fun PauseMenu(
         content = content,
     )
     when (layoutTheme()) {
-        UiTheme.CLASSIC, UiTheme.MOSAIC -> PauseClassic(view)
+        UiTheme.CLASSIC -> PauseClassic(view)
+        UiTheme.MOSAIC -> PauseMosaic(view)
         UiTheme.CINEMA -> PauseCinema(view)
         UiTheme.RAIL -> PauseRail(view)
     }
@@ -423,7 +424,7 @@ private fun ChaptersPanel(
     val thumbWidth = when (theme) {
         UiTheme.CINEMA -> 168.dp
         UiTheme.RAIL -> 140.dp
-        UiTheme.MOSAIC -> 144.dp
+        UiTheme.MOSAIC -> 120.dp // tuiles de la planche C (spec : 120 × 68 dp)
         UiTheme.CLASSIC -> if (phone) 120.dp else 176.dp
     }
     val thumbHeight = thumbWidth * 9 / 16

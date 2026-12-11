@@ -130,7 +130,7 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL).map { arrayOf<Any>(it) }
+        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL, UiTheme.MOSAIC).map { arrayOf<Any>(it) }
     }
 
     @Test
@@ -164,6 +164,21 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
         showPause(theme)
         rule.onNode(hasText("Films › Science-fiction")).assertExists()
         rule.onNode(hasContentDescription("Dune")).assertExists()
+    }
+
+    @Test
+    fun `mosaïque, la tuile Reprendre dit le chapitre en cours`() {
+        assumeTrue("chapitre sur Reprendre : Mosaïque seulement", theme == UiTheme.MOSAIC)
+        showPause(theme)
+        // 42:10 tombe dans le chapitre 3 (de 38:20 à 57:30)
+        rule.onNode(hasClickAction() and labelled("Reprendre") and labelled("Chapitre 3 · L’épreuve du Gom Jabbar")).assertExists()
+    }
+
+    @Test
+    fun `mosaïque sans chapitres, la tuile Reprendre dit où l'on en est`() {
+        assumeTrue("chapitre sur Reprendre : Mosaïque seulement", theme == UiTheme.MOSAIC)
+        showPause(theme, chapters = false)
+        rule.onNode(hasClickAction() and labelled("Reprendre") and labelled("À 42:10")).assertExists()
     }
 
     @Test

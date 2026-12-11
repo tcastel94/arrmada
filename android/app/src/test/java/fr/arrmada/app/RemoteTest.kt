@@ -368,9 +368,13 @@ abstract class RemoteHarness {
     /** L'élément qui a le focus (il doit y en avoir un, et un seul). */
     protected fun focused() = rule.onNode(isFocused())
 
-    /** Élément qui porte ce texte : son libellé, sa description, ou ceux de son contenu. */
+    /**
+     * Élément qui porte ce texte : son libellé, sa description, ou ceux de son
+     * contenu. Sans tenir compte des capitales : un thème peut écrire « AUDIO »
+     * en petites capitales, c'est toujours le bouton Audio pour la personne.
+     */
     protected fun labelled(text: String): SemanticsMatcher {
-        val own = hasText(text, substring = true) or hasContentDescription(text, substring = true)
+        val own = hasText(text, substring = true, ignoreCase = true) or hasContentDescription(text, substring = true, ignoreCase = true)
         return own or hasAnyDescendant(own)
     }
 
