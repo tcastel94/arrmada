@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
@@ -713,7 +715,26 @@ private fun QualityPanel(choice: QualityChoice, focus: FocusRequester, itemModif
     }
 }
 
-/** Carte de choix « verre » : coche ✓ sur le choix en cours, blanche au focus. */
+/** Taille, forme, fond et liseré d'une carte de choix, selon le thème. [edge] : null, pas de liseré. */
+private class ChipLook(val width: Dp, val height: Dp, val shape: Shape, val container: Color, val edge: Color?)
+
+private fun chipLook(theme: UiTheme, selected: Boolean): ChipLook = when (theme) {
+    UiTheme.CINEMA -> ChipLook(280.dp, 64.dp, RoundedCornerShape(12.dp), if (selected) GlassStrong else Color(0x1FFFFFFF), null)
+    UiTheme.RAIL -> ChipLook(260.dp, 66.dp, RoundedCornerShape(10.dp), if (selected) Color(0xFF1A2232) else ArrColors.CardDeep, Color(0x14FFFFFF))
+    UiTheme.MOSAIC -> ChipLook(280.dp, 72.dp, RoundedCornerShape(14.dp), if (selected) Color(0x2EFFFFFF) else Color(0x14FFFFFF), null)
+    UiTheme.CLASSIC -> ChipLook(260.dp, 66.dp, CardShape, if (selected) GlassStrong else Glass, null)
+}
+
+/**
+ * Carte de choix (pistes, qualités) : coche ✓ sur le choix en cours,
+ * blanche au focus, texte grisé si la piste est illisible, dans tous les
+ * thèmes. Habillage de la carte selon le thème, comme les cartes de pistes
+ * des planches « Réglages audio » :
+ *  - Cinéma : verre, coins de 12 dp, 280 × 64 dp ;
+ *  - Rail : bleu nuit des panneaux et liseré, coins de 10 dp, 260 × 66 dp ;
+ *  - Mosaïque : tuile de verre léger, coins de 14 dp, 280 × 72 dp ;
+ *  - Classique : inchangée (verre, 260 × 66 dp).
+ */
 @Composable
 private fun OptionChip(
     title: String,
@@ -723,15 +744,20 @@ private fun OptionChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val look = chipLook(layoutTheme(), selected)
     Surface(
         onClick = onClick,
-        // 260 dp : « Audiodescription · Dolby Digital · Stéréo » tient sur une ligne
-        // avec les polices des thèmes 2.15, plus larges que l'ancienne police condensée
-        modifier = modifier.width(260.dp).height(66.dp).tapToClick(onClick),
-        shape = ClickableSurfaceDefaults.shape(CardShape),
+        // 260 dp au moins : « Audiodescription · Dolby Digital · Stéréo » tient sur une
+        // ligne avec les polices des thèmes 2.15, plus larges que l'ancienne police condensée
+        modifier = modifier.width(look.width).height(look.height).tapToClick(onClick),
+        shape = ClickableSurfaceDefaults.shape(look.shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = ClickableSurfaceDefaults.border(
+            border = look.edge?.let { Border(BorderStroke(1.dp, it), shape = look.shape) } ?: Border.None,
+            focusedBorder = Border.None,
+        ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) GlassStrong else Glass,
+            containerColor = look.container,
             contentColor = if (supported) Color.White else Color(0x66FFFFFF),
             focusedContainerColor = Color.White,
             focusedContentColor = Ink,

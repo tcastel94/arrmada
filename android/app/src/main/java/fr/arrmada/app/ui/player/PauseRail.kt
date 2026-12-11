@@ -185,8 +185,8 @@ internal fun railInfoLine(view: PauseView): String? {
 /**
  * Tuile de réglage du Rail, 56 dp de haut : pictogramme et nom en haut,
  * valeur en gras dessous (Reprendre : pictogramme seul, puis le mot).
- * Bleu nuit au repos avec un liseré, plus claire quand son panneau est
- * ouvert, blanche au focus.
+ * Bleu nuit au repos avec un liseré, teintée de bleu quand son panneau
+ * est ouvert, blanche au focus.
  */
 @Composable
 private fun RailTile(
@@ -207,7 +207,7 @@ private fun RailTile(
             focusedBorder = Border.None,
         ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (open) Color(0xE6222B3B) else RailTile,
+            containerColor = if (open) Color(0xF01C2B45) else RailTile, // panneau ouvert : teinté de bleu, comme l'onglet ouvert
             contentColor = Color.White,
             focusedContainerColor = Color.White,
             focusedContentColor = Ink,

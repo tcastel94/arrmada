@@ -1,7 +1,11 @@
 package fr.arrmada.app.ui.player
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextLayoutResult
 import fr.arrmada.app.RemoteHarness
 import fr.arrmada.app.data.UiTheme
@@ -50,6 +54,20 @@ class TrackCardsTest(private val theme: UiTheme) : RemoteHarness() { // activit�
             // « … » posé par la mise en page (une ligne au plus) ou texte qui sort de la carte
             assertFalse("« $shown » coupé en ${theme.label}", layout.isLineEllipsized(0) || layout.hasVisualOverflow)
         }
+    }
+
+    @Test
+    fun `la carte a la taille du thème`() {
+        showCards()
+        // Planches de la refonte : Cinéma 280 × 64, Mosaïque 280 × 72 ; Rail et Classique 260 × 66
+        val (width, height) = when (theme) {
+            UiTheme.CINEMA -> 280.dp to 64.dp
+            UiTheme.MOSAIC -> 280.dp to 72.dp
+            UiTheme.RAIL, UiTheme.CLASSIC -> 260.dp to 66.dp
+        }
+        rule.onNode(hasClickAction() and hasText("Audiodescription", substring = true))
+            .assertWidthIsEqualTo(width)
+            .assertHeightIsEqualTo(height)
     }
 
     // Nom ASCII : un lambda composable dans une méthode au nom accentué donne un nom de classe que le build refuse
