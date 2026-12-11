@@ -1,15 +1,52 @@
 package fr.arrmada.app.ui.player
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import fr.arrmada.app.data.UiTheme
+import fr.arrmada.app.ui.components.Dim
+import fr.arrmada.app.ui.components.GlassIcons
+import fr.arrmada.app.ui.components.Ink
+import fr.arrmada.app.ui.components.KeyHint
+import fr.arrmada.app.ui.components.PillShape
+import fr.arrmada.app.ui.components.gutter
+import fr.arrmada.app.ui.components.tapToClick
+import fr.arrmada.app.ui.theme.ArrColors
+import fr.arrmada.app.ui.theme.layoutTheme
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import fr.arrmada.app.data.Chapter
 import fr.arrmada.app.data.HomeTilesLogic
+import fr.arrmada.app.data.TonightLogic
 import fr.arrmada.app.data.PlayInfo
 import fr.arrmada.app.ui.components.formatClock
 import java.time.LocalDateTime
@@ -152,8 +189,11 @@ internal class PauseView(
     /** Part lue, de 0 à 1. */
     val progress: Float = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
 
-    /** Heure de fin, « 21:59 ». */
-    val endsAt: String = now.plusSeconds(remaining).format(CLOCK)
+    /**
+     * Heure de fin, « 21:59 » : arrondie à la minute la plus proche, comme le
+     * « fini vers » de [remainingLine] (même calcul, sinon 22:39 et 22:40 à l'écran).
+     */
+    val endsAt: String = TonightLogic.clock(now.plusSeconds(remaining))
 
     /** Heure qu'il est, « 20:47 ». */
     val clock: String = now.format(CLOCK)
@@ -203,3 +243,143 @@ internal fun Modifier.pauseTabsRow(view: PauseView): Modifier =
 /** À poser sur chaque onglet : son point d'accroche, et Haut qui remonte aux réglages. */
 internal fun Modifier.pauseTab(view: PauseView, tab: PauseTab): Modifier =
     focusRequester(view.tabFocus.getValue(tab)).focusProperties { up = view.buttons }
+
+/** Pictogramme d'un réglage (pastilles Cinéma, tuiles Rail). */
+internal fun settingIcon(kind: SettingKind): ImageVector = when (kind) {
+    SettingKind.AUDIO -> GlassIcons.Audio
+    SettingKind.SUBTITLES -> GlassIcons.Subtitles
+    SettingKind.QUALITY -> GlassIcons.Quality
+}
+
+/** Style des surtitres (« FILM · SCIENCE-FICTION · 2021 ») : petites capitales espacées, gris clair. */
+@Composable
+internal fun kickerStyle() = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp)
+
+/**
+ * Haut de l'écran des thèmes refaits : [status] à gauche (« En pause »),
+ * à droite le rappel « Retour · Quitter la lecture » et l'heure.
+ */
+@Composable
+internal fun PauseTopBar(view: PauseView, modifier: Modifier = Modifier, status: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(start = gutter, end = gutter, top = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        status()
+        Box(Modifier.weight(1f))
+        KeyHint("Retour", "Quitter la lecture")
+        Text(view.clock, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.padding(start = 20.dp))
+    }
+}
+
+/**
+ * Barre de lecture des thèmes refaits : piste blanche translucide, partie
+ * lue en bleu (c'est « en cours »), creux aux débuts de chapitres, et un
+ * point blanc là où l'on en est. Hauteur conseillée : 12 dp (le point
+ * déborde de la barre de 5 dp).
+ */
+@Composable
+internal fun PauseScrubber(view: PauseView, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(12.dp)) {
+        val bar = 5.dp.toPx()
+        val top = (size.height - bar) / 2
+        val radius = CornerRadius(bar / 2, bar / 2)
+        drawRoundRect(Color(0x40FFFFFF), topLeft = Offset(0f, top), size = Size(size.width, bar), cornerRadius = radius)
+        val played = size.width * view.progress
+        if (played > 0f) {
+            drawRoundRect(ArrColors.Progress, topLeft = Offset(0f, top), size = Size(played, bar), cornerRadius = radius)
+        }
+        // Creux de 2 dp : on « voit » les chapitres sans surcharger la barre
+        val gap = 2.dp.toPx()
+        view.marks.forEach { mark ->
+            drawRect(Color(0xE6050810), topLeft = Offset(size.width * mark - gap / 2, top), size = Size(gap, bar))
+        }
+        drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(played.coerceIn(6.dp.toPx(), size.width - 6.dp.toPx()), size.height / 2))
+    }
+}
+
+/**
+ * Onglets Chapitres / Infos / Distribution des thèmes refaits. Mêmes règles
+ * que Classique (l'onglet s'ouvre dès qu'il a le focus ; en entrant dans la
+ * rangée, le focus va sur l'onglet affiché). Habillage :
+ *  - Cinéma : texte, trait bleu sous l'onglet ouvert (comme le menu de l'accueil) ;
+ *  - Rail : pastilles, l'ouverte teintée de bleu ;
+ *  - Mosaïque : pastilles dans un bandeau, l'ouverte teintée de bleu.
+ * Blanc au focus partout. Panneau Sous-titres ou Qualité ouvert : aucun
+ * onglet n'est marqué (la rangée affichée n'est plus la leur).
+ */
+@Composable
+internal fun PauseTabs(view: PauseView, modifier: Modifier = Modifier) {
+    val theme = layoutTheme()
+    val band = theme == UiTheme.MOSAIC
+    Row(
+        modifier
+            .then(if (band) Modifier.background(Color(0x14FFFFFF), PillShape).padding(3.dp) else Modifier)
+            .pauseTabsRow(view),
+        horizontalArrangement = Arrangement.spacedBy(if (theme == UiTheme.CINEMA) 8.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        view.tabs.forEach { option ->
+            val open = option == view.tab && !view.panelOpen
+            Surface(
+                onClick = { view.onTab(option) },
+                modifier = Modifier
+                    .pauseTab(view, option)
+                    .height(36.dp)
+                    .onFocusChanged { if (it.isFocused) view.onTab(option) }
+                    .tapToClick({ view.onTab(option) }),
+                shape = ClickableSurfaceDefaults.shape(PillShape),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = if (open && theme != UiTheme.CINEMA) Color(0x334A9EFF) else Color.Transparent,
+                    contentColor = if (open) Color.White else Dim,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Ink,
+                ),
+            ) {
+                // Trait bleu sous l'onglet dont la rangée est affichée (Cinéma) : dessiné
+                // derrière le texte plutôt que posé en boîte « pleine largeur », qui
+                // élargirait l'onglet à tout l'écran et pousserait les autres dehors
+                val underline = open && theme == UiTheme.CINEMA
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .drawBehind {
+                            if (underline) {
+                                val h = 3.dp.toPx()
+                                val inset = 14.dp.toPx()
+                                drawRoundRect(
+                                    color = ArrColors.Accent,
+                                    topLeft = Offset(inset, size.height - h - 2.dp.toPx()),
+                                    size = Size(size.width - 2 * inset, h),
+                                    cornerRadius = CornerRadius(2.dp.toPx()),
+                                )
+                            }
+                        }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(option.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Rappel de la touche OK sous les onglets, selon ce qu'elle fait dans la rangée affichée ; null : rien à rappeler. */
+internal fun okHint(view: PauseView): String? = when {
+    view.panelOpen -> "Choisir"
+    view.tab == PauseTab.CHAPTERS -> "Aller au chapitre"
+    else -> null
+}
+
+/** Pictogramme teinté de la couleur du texte autour (blanc au repos, encre au focus). */
+@Composable
+internal fun SettingGlyph(icon: ImageVector, size: androidx.compose.ui.unit.Dp = 18.dp) {
+    androidx.compose.foundation.Image(
+        imageVector = icon,
+        contentDescription = null,
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(androidx.tv.material3.LocalContentColor.current),
+        modifier = Modifier.size(size),
+    )
+}

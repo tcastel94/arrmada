@@ -102,6 +102,12 @@ import fr.arrmada.app.ui.player.HlsAudioChoice
 import fr.arrmada.app.ui.player.languageName
 import fr.arrmada.app.ui.profiles.ProfilesContent
 import fr.arrmada.app.ui.player.PauseMenu
+import fr.arrmada.app.ui.player.PlaybackMeta
+import fr.arrmada.app.ui.player.QualityChoice
+import fr.arrmada.app.data.Quality
+import fr.arrmada.app.data.QualityOption
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import fr.arrmada.app.ui.player.RecapScreen
 import fr.arrmada.app.data.Recap
 import fr.arrmada.app.data.WatchlistItem
@@ -351,8 +357,9 @@ class ScreenshotTest {
 
     @Test
     fun menuPause() {
+        // Référence du gabarit Classique (le thème par défaut est Cinéma : voir 52)
         captureRoboImage(shot("03-menu-pause")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play,
                     meta = dune.toMeta(),
@@ -367,6 +374,45 @@ class ScreenshotTest {
             }
         }
     }
+
+    // ── Menu pause, un gabarit par thème ──
+
+    /** Les trois qualités proposées par le serveur (Original choisie). */
+    private val pauseQualities = listOf(
+        QualityOption(Quality.ORIGINAL, "Original", "2160p · Dolby Vision", url = "", hls = false),
+        QualityOption(Quality.HD_HDR, "1080p HDR · 20 Mb/s", "Converti par Jellyfin, HDR10 gardé", url = "", hls = true),
+        QualityOption(Quality.HD_SDR, "1080p SDR · 20 Mb/s", "Converti par Jellyfin, pour un réseau lent", url = "", hls = true),
+    )
+
+    /**
+     * Menu pause d'un thème, posé sur une image (le film en pause) pour juger
+     * la lisibilité comme sur la télé ; heure figée à 20:47.
+     */
+    private fun pauseShot(name: String, theme: UiTheme, meta: PlaybackMeta = dune.toMeta(), initialTab: String? = null) {
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-pause", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    PauseMenu(
+                        info = play, meta = meta, position = 2_530_000, duration = 9_300_000, tracks = sampleTracks(),
+                        absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
+                        quality = QualityChoice(pauseQualities, Quality.ORIGINAL) {},
+                        initialTab = initialTab,
+                        now = evening,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun menuPauseCinema() = pauseShot("52-menu-pause-cinema", UiTheme.CINEMA)
+
+    @Test
+    fun menuPauseCinemaTitreLong() =
+        // 40 lettres, sans logo : le titre passe sur deux lignes sans pousser la barre hors de l'écran
+        pauseShot("53-menu-pause-cinema-titre-long", UiTheme.CINEMA, dune.toMeta().copy(title = "Les Aventures extraordinaires d'Adèle B."))
 
     /** Pistes d'un film : Atmos (anglais), DD+ 5.1 VFF choisie, DTS-HD VFQ illisible ; sous-titres. */
     private fun sampleTracks(): Tracks {
@@ -442,7 +488,7 @@ class ScreenshotTest {
     @Test
     fun menuPauseSousTitres() {
         captureRoboImage(shot("39-menu-pause-sous-titres")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = sampleTracks(),
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },

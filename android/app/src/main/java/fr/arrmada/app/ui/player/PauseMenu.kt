@@ -352,7 +352,8 @@ fun PauseMenu(
         content = content,
     )
     when (layoutTheme()) {
-        UiTheme.CLASSIC, UiTheme.CINEMA, UiTheme.RAIL, UiTheme.MOSAIC -> PauseClassic(view)
+        UiTheme.CLASSIC, UiTheme.RAIL, UiTheme.MOSAIC -> PauseClassic(view)
+        UiTheme.CINEMA -> PauseCinema(view)
     }
 
     // Panneau Sous-titres / Qualité ouvert : Retour le referme (sans quitter la lecture)
@@ -414,15 +415,30 @@ private fun ChaptersPanel(
     val current = chapterAt(sorted, seconds)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
     val tiles = rememberTrickplayTiles(trickplay)
-    // Téléphone : vignette plus petite, pour que le nom tienne sous la vignette
+    // Taille des vignettes par thème (planches A/B/C) ; Classique : celle d'avant,
+    // plus petite au téléphone pour que le nom tienne sous la vignette
+    val theme = layoutTheme()
     val phone = LocalScreen.current.isPhone
-    val thumbWidth = if (phone) 120.dp else 176.dp
+    val thumbWidth = when (theme) {
+        UiTheme.CINEMA -> 168.dp
+        UiTheme.RAIL -> 140.dp
+        UiTheme.MOSAIC -> 144.dp
+        UiTheme.CLASSIC -> if (phone) 120.dp else 176.dp
+    }
     val thumbHeight = thumbWidth * 9 / 16
+    // Cinéma et Mosaïque écrivent le chapitre sur l'image ; Rail et Classique dessous
+    val inside = theme == UiTheme.CINEMA || theme == UiTheme.MOSAIC
     LazyRow(
         state = listState,
         modifier = Modifier.focusRestorer(),
-        contentPadding = PaddingValues(horizontal = gutter, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (phone) 12.dp else 18.dp),
+        // 8 dp en haut et en bas : la vignette grossie au focus n'est pas rognée
+        contentPadding = PaddingValues(horizontal = gutter, vertical = if (theme == UiTheme.CLASSIC) 4.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            when (theme) {
+                UiTheme.CLASSIC -> if (phone) 12.dp else 18.dp
+                else -> 12.dp
+            }
+        ),
     ) {
         items(sorted.size, key = { sorted[it].index }) { i ->
             val chapter = sorted[i]
@@ -431,33 +447,51 @@ private fun ChaptersPanel(
             // Avancement dans le chapitre en cours (petite barre bleue sous l'image)
             val end = next ?: (duration / 1000.0)
             val within = if (isCurrent && end > chapter.start) ((seconds - chapter.start) / (end - chapter.start)).toFloat().coerceIn(0f, 1f) else 0f
+            // Thèmes refaits : « 5 · Mer de verre », puis « 58:05 · en cours »
+            val name = if (theme == UiTheme.CLASSIC) chapter.name else listOf("${i + 1}", chapter.name).filter { it.isNotBlank() }.joinToString(" · ")
+            val time = formatClock(chapter.start.toLong()) + if (isCurrent && theme != UiTheme.CLASSIC) " · en cours" else ""
             Column(Modifier.width(thumbWidth)) {
                 Surface(
                     onClick = { onSeek(chapter.start) },
                     modifier = itemModifier.width(thumbWidth).height(thumbHeight).tapToClick({ onSeek(chapter.start) }),
                     shape = ClickableSurfaceDefaults.shape(CardShape),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = if (theme == UiTheme.CLASSIC) 1.1f else 1.08f),
                     border = ClickableSurfaceDefaults.border(
                         focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CardShape),
                     ),
                     colors = ClickableSurfaceDefaults.colors(containerColor = ArrColors.Card, focusedContainerColor = ArrColors.Card),
                 ) {
                     ChapterThumb(chapter, i + 1, trickplay, next, absolute, tiles)
+                    if (inside) {
+                        // Voile en bas de l'image : le texte reste lisible sur une scène claire
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xE6050810)))
+                        )
+                        Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 9.dp)) {
+                            Text(name, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(time, style = MaterialTheme.typography.labelMedium, color = ArrColors.TextSecondary, maxLines = 1)
+                        }
+                    }
                     if (isCurrent) {
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66000000))) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(within).background(ArrColors.Accent))
                         }
                     }
                 }
-                Text(
-                    chapter.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isCurrent) ArrColors.AccentText else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                Text(formatClock(chapter.start.toLong()), style = MaterialTheme.typography.labelMedium, color = Dim)
+                if (!inside) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.labelLarge,
+                        // Classique : nom du chapitre lu en bleu (inchangé) ; thèmes refaits : seule la barre est bleue
+                        color = if (isCurrent && theme == UiTheme.CLASSIC) ArrColors.AccentText else Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Text(time, style = MaterialTheme.typography.labelMedium, color = if (theme == UiTheme.CLASSIC) Dim else ArrColors.TextSecondary)
+                }
             }
         }
     }

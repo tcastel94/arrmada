@@ -330,6 +330,7 @@ abstract class RemoteHarness {
                     audio = audio,
                     audioOpen = audioOpen,
                     quality = QualityChoice(if (quality) qualities else qualities.take(1), Quality.ORIGINAL) {},
+                    now = evening,
                 )
             }
         }

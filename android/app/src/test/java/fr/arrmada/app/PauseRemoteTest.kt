@@ -8,6 +8,10 @@ import androidx.compose.ui.test.hasText
 import fr.arrmada.app.data.UiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -110,4 +114,74 @@ class PauseRemoteTest(private val theme: UiTheme) : RemoteHarness() {
         rule.onAllNodes(labelled("Qualité")).assertCountEquals(0)
         focused().assert(labelled("Reprendre"))
     }
+}
+
+/**
+ * Habillage des thèmes refaits (Cinéma, Rail, Mosaïque) : ce que les
+ * maquettes validées promettent et qu'une capture ne prouve pas seule.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA).map { arrayOf<Any>(it) }
+    }
+
+    @Test
+    fun `chaque réglage affiche sa valeur`() {
+        showPause(theme)
+        // Piste VFF lue, sous-titres PGS français affichés, original lu
+        rule.onNode(hasClickAction() and labelled("Audio") and labelled("Français")).assertExists()
+        rule.onNode(hasClickAction() and labelled("Sous-titres") and labelled("Français")).assertExists()
+        rule.onNode(hasClickAction() and labelled("Qualité") and labelled("Original")).assertExists()
+    }
+
+    @Test
+    fun `le surtitre n'est pas bleu`() {
+        assumeTrue("le Rail a un fil, pas de surtitre", theme != UiTheme.RAIL)
+        showPause(theme)
+        val kicker = "FILM · SCIENCE-FICTION · 2021"
+        val shown = kickerText(kicker)
+        assertTrue("surtitre bleu en ${theme.label}", blueness(shown) < 40)
+    }
+
+    @Test
+    fun `vidéo hors médiathèque, le nom du fichier et le focus sur Reprendre`() {
+        showPause(theme, meta = null)
+        rule.onNode(hasText("Dune", ignoreCase = true)).assertExists()
+        focused().assert(labelled("Reprendre"))
+    }
+
+    @Test
+    fun `les trois onglets tiennent dans l'écran`() {
+        showPause(theme)
+        val width = rule.onRoot().fetchSemanticsNode().size.width
+        listOf("Chapitres", "Infos", "Distribution").forEach { label ->
+            val tab = rule.onNode(hasText(label) and hasClickAction()).fetchSemanticsNode()
+            assertTrue("onglet « $label » hors de l'écran en ${theme.label}", tab.boundsInRoot.right <= width)
+            assertTrue("onglet « $label » démesuré en ${theme.label}", tab.size.width < width / 3)
+        }
+    }
+
+    @Test
+    fun `une seule heure de fin à l'écran`() {
+        showPause(theme)
+        // « fini vers 22:40 » et « Fin à 22:40 » : la même minute partout
+        val clocks = rule.onAllNodes(hasText("fin", substring = true, ignoreCase = true), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
+            .flatMap { Regex("""[Ff]in[ia]? (?:vers|à) (\d\d:\d\d)""").findAll(it).map { m -> m.groupValues[1] }.toList() }
+        assertTrue("aucune heure de fin affichée", clocks.isNotEmpty())
+        assertEquals("heures de fin différentes : $clocks", 1, clocks.toSet().size)
+    }
+
+    /** Le surtitre tel qu'il est écrit à l'écran (Cinéma et Mosaïque l'écrivent en capitales). */
+    private fun kickerText(kicker: String): String =
+        rule.onAllNodes(hasText(kicker, ignoreCase = true), useUnmergedTree = true).fetchSemanticsNodes()
+            .first().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
 }
