@@ -8,7 +8,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
+import fr.arrmada.app.data.Chapter
 import fr.arrmada.app.data.FileInfo
+import fr.arrmada.app.data.Quality
+import fr.arrmada.app.data.QualityOption
+import fr.arrmada.app.ui.player.AudioContext
+import fr.arrmada.app.ui.player.PauseMenu
+import fr.arrmada.app.ui.player.PlaybackMeta
+import fr.arrmada.app.ui.player.QualityChoice
+import fr.arrmada.app.ui.player.toMeta
 import fr.arrmada.app.data.Images
 import fr.arrmada.app.data.MovieDetail
 import fr.arrmada.app.data.Person
@@ -232,6 +245,91 @@ abstract class RemoteHarness {
                     onTrailer = { trailers++ },
                     onPerson = { persons += it },
                     now = evening,
+                )
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    // ── Menu pause ──
+
+    /** Appuis sur Reprendre, et sauts demandés (secondes) depuis le menu pause. */
+    protected var resumedPause = 0
+    protected val seeks = mutableListOf<Double>()
+
+    /** Dune en pause à 42:10, huit chapitres de 19 min 10 s. */
+    protected val pausePlay = PlayInfo(
+        status = "ok", itemId = "abc", title = "Dune", duration = 9300,
+        chapters = listOf("Ouverture", "Caladan", "L’épreuve du Gom Jabbar", "Arrakis", "La moissonneuse", "Trahison", "Le désert", "Les Fremen")
+            .mapIndexed { i, name -> Chapter(index = i, name = name, start = i * 1150.0, image = "https://img/ch$i") },
+        resume = Resume(position = 2530, watched = false),
+    )
+
+    /** Qualités proposées : l'original lu, et les deux conversions 1080p. */
+    protected val qualities = listOf(
+        QualityOption(Quality.ORIGINAL, "Original", "2160p · Dolby Vision", url = "", hls = false),
+        QualityOption(Quality.HD_HDR, "1080p HDR · 20 Mb/s", "Converti par Jellyfin, HDR10 gardé", url = "", hls = true),
+        QualityOption(Quality.HD_SDR, "1080p SDR · 20 Mb/s", "Converti par Jellyfin, pour un réseau lent", url = "", hls = true),
+    )
+
+    /** Pistes d'un film (comme les captures) : Atmos anglais, DD+ 5.1 VFF lue, DTS-HD VFQ illisible ; sous-titres PGS forcés affichés, SRT anglais. */
+    protected fun pauseTracks(): Tracks {
+        fun audio(mime: String, lang: String, channels: Int, label: String? = null) =
+            Format.Builder().setSampleMimeType(mime).setLanguage(lang).setChannelCount(channels).setLabel(label).build()
+        fun text(mime: String, lang: String, forced: Boolean = false) =
+            Format.Builder().setSampleMimeType(mime).setLanguage(lang)
+                .setSelectionFlags(if (forced) C.SELECTION_FLAG_FORCED else 0).build()
+        return Tracks(
+            listOf(
+                Tracks.Group(
+                    TrackGroup(
+                        audio(MimeTypes.AUDIO_TRUEHD, "en", 8, "Dolby Atmos"),
+                        audio(MimeTypes.AUDIO_E_AC3, "fr", 6, "VFF"),
+                        audio(MimeTypes.AUDIO_DTS_HD, "fr", 8, "VFQ"),
+                    ),
+                    false,
+                    intArrayOf(C.FORMAT_HANDLED, C.FORMAT_HANDLED, C.FORMAT_UNSUPPORTED_SUBTYPE),
+                    booleanArrayOf(false, true, false),
+                ),
+                Tracks.Group(
+                    TrackGroup(text(MimeTypes.APPLICATION_PGS, "fr", forced = true), text(MimeTypes.APPLICATION_SUBRIP, "en")),
+                    false,
+                    intArrayOf(C.FORMAT_HANDLED, C.FORMAT_HANDLED),
+                    booleanArrayOf(true, false),
+                ),
+            )
+        )
+    }
+
+    /**
+     * Le menu pause de Dune dans [theme], comme à l'appui sur OK pendant la
+     * lecture. [chapters] : fichier avec chapitres ; [quality] : plusieurs
+     * qualités possibles (sinon pas de bouton Qualité).
+     */
+    protected fun showPause(
+        theme: UiTheme,
+        chapters: Boolean = true,
+        quality: Boolean = true,
+        meta: PlaybackMeta? = dune.toMeta(),
+        audioOpen: Boolean = false,
+        audio: AudioContext? = null,
+    ) {
+        val info = if (chapters) pausePlay else pausePlay.copy(chapters = emptyList())
+        rule.setContent {
+            ArrMadaTheme(theme) {
+                PauseMenu(
+                    info = info,
+                    meta = meta,
+                    position = 2_530_000L,
+                    duration = 9_300_000L,
+                    tracks = pauseTracks(),
+                    absolute = { it },
+                    onResume = { resumedPause++ },
+                    onSeek = { seeks += it },
+                    onSelectTrack = { _, _ -> },
+                    audio = audio,
+                    audioOpen = audioOpen,
+                    quality = QualityChoice(if (quality) qualities else qualities.take(1), Quality.ORIGINAL) {},
                 )
             }
         }
