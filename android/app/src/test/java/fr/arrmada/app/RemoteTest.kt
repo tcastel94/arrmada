@@ -36,7 +36,9 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import fr.arrmada.app.data.FamilyProfile
 import fr.arrmada.app.data.HomeLayoutLogic
 import fr.arrmada.app.data.LibraryItem
@@ -285,7 +287,7 @@ class RemoteTest(private val theme: UiTheme) : RemoteHarness() {
         show(theme)
         press(toTiles) // n'importe où dans le contenu
         back()
-        focused().assert(inMenu())
+        focused().assert(inMenu() and labelled("Accueil"))
         assertFalse("le premier Retour ne doit pas fermer l'appli", rule.activity.isFinishing)
         back()
         assertTrue("depuis le menu, Retour quitte", rule.activity.isFinishing)
@@ -294,7 +296,29 @@ class RemoteTest(private val theme: UiTheme) : RemoteHarness() {
     @Test
     fun `du menu on atteint les Réglages`() {
         show(theme)
-        back() // focus sur « Accueil »
+        openSettings()
+    }
+
+    @Test
+    fun `accueil sans aucun titre, les Réglages restent atteignables`() {
+        show(theme, state = HomeState(loading = false))
+        openSettings()
+    }
+
+    @Test
+    fun `toutes les rangées masquées, les Réglages restent atteignables`() {
+        show(theme, actions = actions(rows = emptyList()))
+        openSettings()
+    }
+
+    /**
+     * Du focus de départ jusqu'à l'écran Réglages : Retour pour gagner le
+     * menu (sauf si le focus y est déjà : Retour quitterait l'appli), puis le
+     * chemin propre au menu du thème, puis OK.
+     */
+    private fun openSettings() {
+        val inMenuNow = inMenu().matches(rule.onNode(isFocused()).fetchSemanticsNode())
+        if (!inMenuNow) back() // focus sur « Accueil »
         when (theme) {
             // Barre complète : le pictogramme Réglages est au bout à droite
             UiTheme.CLASSIC -> moveUntil(Key.DirectionRight, labelled("Réglages"))
@@ -378,6 +402,33 @@ class RemoteThemeTest : RemoteHarness() {
 
     /** Largeur du menu latéral, en dp (64 replié, 276 déplié). */
     private fun railWidth(): Float = rule.onNodeWithTag("menu").fetchSemanticsNode().boundsInRoot.width / rule.density.density
+
+    @Test
+    fun `thème changé à chaud Cinéma, Rail, Mosaïque puis Classique, un élément a toujours le focus`() {
+        show(UiTheme.CINEMA)
+        press(Key.DirectionDown) // le focus quitte le premier titre : il ne doit pas se perdre au changement
+        listOf(UiTheme.RAIL, UiTheme.MOSAIC, UiTheme.CLASSIC).forEach { next ->
+            liveTheme = next
+            rule.waitForIdle()
+            rule.onAllNodes(isFocused()).assertCountEquals(1)
+            focused().assert(labelled("Dune"))
+            press(Key.DirectionRight) // et la télécommande répond encore
+            rule.onAllNodes(isFocused()).assertCountEquals(1)
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalRoborazziApi::class)
+    fun menuPlus() {
+        // Capture du menu « Plus » de Cinéma ouvert à la télécommande : c'est une
+        // fenêtre à part, la capture prend donc tout l'écran (accueil dessous compris)
+        show(UiTheme.CINEMA)
+        back()
+        moveUntil(Key.DirectionRight, labelled("Plus"))
+        press(Key.DirectionCenter)
+        moveUntil(Key.DirectionDown, labelled("Réglages") and hasAnyAncestor(isDialog()))
+        captureScreenRoboImage("build/outputs/roborazzi/50-menu-plus.png")
+    }
 
     @Test
     fun `Rail, Gauche ouvre le menu sur Accueil, Droite revient sur la carte quittée`() {
