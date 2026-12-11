@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Appli TV : menu pause aux couleurs du thème (APK 2.16.0)
+
+Le menu pause et ce qui s'affiche par-dessus le film suivent maintenant le thème choisi dans *Réglages › Thème*, comme l'accueil et la fiche film. Ce que tu avais relevé : « tu n'as pas du tout touché le menu pause ». Classique ne change pas, au pixel près.
+
+#### Added
+- **Menu pause Cinéma** : « En pause » et l'heure en haut, titre en grandes capitales, « Reste … · fini vers … », une rangée Reprendre / Audio / Sous-titres / Qualité où **chaque bouton affiche le réglage en cours** (« Audio Français », « Sous-titres Aucun », « Qualité Original »), barre de lecture découpée en chapitres, onglets soulignés de bleu
+- **Menu pause Rail** : l'affiche à gauche, le fil « Films › Science-fiction », le titre et « 2021 · 2 h 35 · Reste … », les réglages en tuiles (nom en haut, valeur dessous), onglets en pastilles, chapitres légendés sous l'image
+- **Menu pause Mosaïque** : tableau de tuiles, temps écoulé en grands chiffres ; la tuile Reprendre, plus large, rappelle le chapitre en cours (« Chapitre 3 · … », ou « À 42:10 » sans chapitres)
+- **Panneaux Sous-titres et Qualité, Réglages audio** à la forme du thème : cartes de piste aux tailles et coins du thème ; Réglages audio en sections (Cinéma), en deux colonnes (Rail) ou en tuiles avec « 7.2.2 enceintes » en grands chiffres (Mosaïque). Mêmes réglages d'ampli, dans le même ordre
+- **Cartes sur l'image** au style du thème : Passer l'intro, Passer en 1080p ?, Épisode suivant (qui nomme maintenant la série : « The Expanse · S02E05 »), note Trakt (affiche du titre en Rail, note en grand en Mosaïque) et « Précédemment dans »
+- Vidéo hors médiathèque (écran Vidéos) : sans fiche, le menu pause affiche le nom du fichier, sans surtitre ni affiche, et le focus reste sur Reprendre
+
+#### Fixed
+- **Bas depuis Reprendre** mène aux onglets (il sautait directement dans les chapitres), dans tous les thèmes
+- **Retour depuis Réglages audio** revient sur le bouton Audio (il revenait sur Reprendre)
+- L'heure de fin est arrondie comme « fini vers » : plus de 22:39 et 22:40 sur le même écran
+- Réglages audio : un groupe de réglages d'ampli trop large passe à la ligne au lieu d'écraser sa dernière pastille (« Muet » disparaissait dans une colonne étroite)
+
+#### Tests
+- 75 nouveaux tests « télécommande » (164 au total) : menu pause, panneaux, Réglages audio et cartes de lecture dans les quatre thèmes (focus, Retour, valeurs affichées, couleur des surtitres, tout tient à l'écran, la note Trakt se donne toujours aux flèches et à OK). Captures 52 à 60 (menu pause, panneaux, Réglages audio, cartes, note Trakt, « Précédemment dans » dans chaque thème) ; les captures Classique restent la référence
+
+#### Non vérifié sans Shield
+- Lisibilité à 3 m des petites capitales et des valeurs sous les boutons. En cas de souci : *Réglages › Thème › Classique* remet le menu pause d'avant
+
 ### Appli TV : nouvelle interface « Cinéma » et thèmes au choix (APK 2.15.0)
 
 L'accueil et la fiche film de l'appli TV sont refaits pour la Shield ([ADR-025](docs/adr/025-themes-appli-tv.md)). Ce que tu as validé : la piste « Cinéma » devient l'interface, les pistes « Rail » et « Mosaïque » deviennent des thèmes, le Tableau de bord disparaît.

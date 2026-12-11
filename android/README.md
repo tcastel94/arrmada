@@ -44,9 +44,9 @@ les thèmes, l'[ADR-025](../docs/adr/025-themes-appli-tv.md).
 
 Un thème est un **gabarit d'affichage** au-dessus des mêmes données, comme un
 skin de Kodi : les rangées, les boutons et ce que fait chaque touche sont
-communs, seuls la police, le menu et la mise en page de l'**accueil** et de la
-**fiche film** changent ([ADR-025](../docs/adr/025-themes-appli-tv.md)). Les
-autres écrans (grilles, série, lecteur, Téléchargements…) prennent la police
+communs, seuls la police, le menu et la mise en page de l'**accueil**, de la
+**fiche film** et du **menu pause** changent ([ADR-025](../docs/adr/025-themes-appli-tv.md)).
+Les autres écrans (grilles, série, Téléchargements…) prennent la police
 du thème. Le choix s'applique tout de suite et reste propre à chaque appareil.
 
 | Thème | Accueil | Fiche film | Police |
@@ -61,6 +61,11 @@ du thème. Le choix s'applique tout de suite et reste propre à chaque appareil.
   quitte. Les Réglages restent atteignables même sur un accueil vide.
 - **Téléphone et tablette** : mise en page tactile habituelle, seule la
   police suit le thème (le réglage le dit).
+- **Lecteur** (depuis la 2.16) : le menu pause, ses panneaux (Sous-titres,
+  Qualité, Réglages audio) et les cartes sur l'image (Passer l'intro, Épisode
+  suivant, Passer en 1080p ?, note Trakt, « Précédemment dans ») prennent la
+  forme du thème : réglages avec leur valeur en cours en Cinéma, affiche et
+  tuiles en Rail, tableau de tuiles en Mosaïque. Mêmes touches partout.
 - **Revenir en arrière** : *Réglages › Thème › Classique* remet l'interface
   d'avant, sans réinstaller.
 - **Polices** embarquées dans l'APK (`res/font/`, réduites aux caractères
@@ -68,7 +73,7 @@ du thème. Le choix s'applique tout de suite et reste propre à chaque appareil.
   n'est téléchargé au lancement.
 - **Tests** : chaque thème est joué à la télécommande sans appareil
   (`RemoteTest.kt` : touches simulées, élément au focus vérifié) et capturé
-  (`ScreenshotTest.kt`, captures 43 à 52 dans `app/build/outputs/roborazzi/`).
+  (`ScreenshotTest.kt`, captures 43 à 60 dans `app/build/outputs/roborazzi/`).
 
 ## Téléphone et tablette
 
