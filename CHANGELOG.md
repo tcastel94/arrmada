@@ -23,10 +23,11 @@ Le menu pause et ce qui s'affiche par-dessus le film suivent maintenant le thèm
 - **Bas depuis Reprendre** mène aux onglets (il sautait directement dans les chapitres), dans tous les thèmes
 - **Retour depuis Réglages audio** revient sur le bouton Audio (il revenait sur Reprendre)
 - L'heure de fin est arrondie comme « fini vers » : plus de 22:39 et 22:40 sur le même écran
+- **L'heure, « fini vers » et « Fin à » avancent pendant la pause** : elles restaient sur l'heure d'ouverture du menu (pause de 20 minutes = fin annoncée 20 minutes trop tôt)
 - Réglages audio : un groupe de réglages d'ampli trop large passe à la ligne au lieu d'écraser sa dernière pastille (« Muet » disparaissait dans une colonne étroite)
 
 #### Tests
-- 75 nouveaux tests « télécommande » (164 au total) : menu pause, panneaux, Réglages audio et cartes de lecture dans les quatre thèmes (focus, Retour, valeurs affichées, couleur des surtitres, tout tient à l'écran, la note Trakt se donne toujours aux flèches et à OK). Captures 52 à 60 (menu pause, panneaux, Réglages audio, cartes, note Trakt, « Précédemment dans » dans chaque thème) ; les captures Classique restent la référence
+- 81 nouveaux tests « télécommande » (170 au total) : menu pause, panneaux, Réglages audio et cartes de lecture dans les quatre thèmes (focus, Retour, valeurs affichées, couleur des surtitres, heure qui avance, noms d'acteurs entiers, tout tient à l'écran, la note Trakt se donne toujours aux flèches et à OK). Captures 52 à 60 (menu pause, panneaux, Réglages audio, cartes, note Trakt, « Précédemment dans » dans chaque thème) ; les captures Classique restent la référence
 
 #### Non vérifié sans Shield
 - Lisibilité à 3 m des petites capitales et des valeurs sous les boutons. En cas de souci : *Réglages › Thème › Classique* remet le menu pause d'avant

@@ -86,6 +86,7 @@ import fr.arrmada.app.ui.detail.techBadges
 import fr.arrmada.app.ui.theme.ArrColors
 import fr.arrmada.app.ui.theme.layoutTheme
 import kotlinx.serialization.json.JsonPrimitive
+import fr.arrmada.app.ui.home.rememberNow
 import java.time.LocalDateTime
 
 /**
@@ -330,7 +331,8 @@ fun PauseMenu(
         position = position,
         duration = duration,
         absolute = absolute,
-        now = now ?: LocalDateTime.now(),
+        // Pendule qui avance pendant la pause (heure en haut, « fini vers », « Fin à »)
+        now = rememberNow(now),
         settings = settings,
         onResume = onResume,
         onSeek = onSeek,

@@ -38,6 +38,10 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.tv.material3.Text
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.runtime.CompositionLocalProvider
+import fr.arrmada.app.ui.home.LocalWallClock
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -315,26 +319,30 @@ abstract class RemoteHarness {
         audioOpen: Boolean = false,
         audio: AudioContext? = null,
         amp: AmpDevice? = null,
+        wallClock: (() -> LocalDateTime)? = null,
     ) {
         val info = if (chapters) pausePlay else pausePlay.copy(chapters = emptyList())
         rule.setContent {
-            ArrMadaTheme(theme) {
-                PauseMenu(
-                    info = info,
-                    meta = meta,
-                    position = 2_530_000L,
-                    duration = 9_300_000L,
-                    tracks = pauseTracks(),
-                    absolute = { it },
-                    onResume = { resumedPause++ },
-                    onSeek = { seeks += it },
-                    onSelectTrack = { _, _ -> },
-                    audio = audio,
-                    amp = amp,
-                    audioOpen = audioOpen,
-                    quality = QualityChoice(if (quality) qualities else qualities.take(1), Quality.ORIGINAL) {},
-                    now = evening,
-                )
+            // wallClock : l'heure n'est plus imposée, le menu la lit à l'horloge (que le test fait avancer)
+            CompositionLocalProvider(LocalWallClock provides (wallClock ?: { LocalDateTime.now() })) {
+                ArrMadaTheme(theme) {
+                    PauseMenu(
+                        info = info,
+                        meta = meta,
+                        position = 2_530_000L,
+                        duration = 9_300_000L,
+                        tracks = pauseTracks(),
+                        absolute = { it },
+                        onResume = { resumedPause++ },
+                        onSeek = { seeks += it },
+                        onSelectTrack = { _, _ -> },
+                        audio = audio,
+                        amp = amp,
+                        audioOpen = audioOpen,
+                        quality = QualityChoice(if (quality) qualities else qualities.take(1), Quality.ORIGINAL) {},
+                        now = if (wallClock != null) null else evening,
+                    )
+                }
             }
         }
         rule.waitForIdle()
@@ -370,6 +378,14 @@ abstract class RemoteHarness {
 
     /** L'élément qui a le focus (il doit y en avoir un, et un seul). */
     protected fun focused() = rule.onNode(isFocused())
+
+    /** Mise en page du texte affiché (lignes, « … », débordement) : dit si un libellé est coupé. */
+    protected fun textLayout(text: String): TextLayoutResult {
+        val node = rule.onNode(hasText(text)).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single()
+    }
 
     /**
      * Élément qui porte ce texte : son libellé, sa description, ou ceux de son

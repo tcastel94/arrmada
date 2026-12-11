@@ -142,7 +142,8 @@ internal fun PauseMosaic(view: PauseView) {
             }
 
             // ── Rangée de l'onglet (tuiles de chapitres, texte sur l'image), ou panneau ouvert ──
-            Box(Modifier.fillMaxWidth().height(140.dp).padding(top = 8.dp)) {
+            // 158 dp comme les autres thèmes : la Distribution y tient avec les noms sur deux lignes
+            Box(Modifier.fillMaxWidth().height(158.dp).padding(top = 8.dp)) {
                 view.content()
             }
         }

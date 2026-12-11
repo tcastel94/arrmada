@@ -26,8 +26,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -146,6 +144,41 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL, UiTheme.MOSAIC).map { arrayOf<Any>(it) }
+    }
+
+    /**
+     * Menu ouvert longtemps (pause thé) : l'heure en haut, « fini vers » et
+     * « Fin à » suivent la pendule au lieu de rester sur l'heure d'ouverture.
+     */
+    @Test
+    fun `l'heure et la fin avancent pendant la pause`() {
+        var wall = evening // 20:47
+        showPause(theme, wallClock = { wall })
+        rule.onNode(hasText("20:47")).assertExists()
+        wall = evening.plusMinutes(18) // 21:05
+        rule.mainClock.advanceTimeBy(16_000) // la pendule se relit toutes les 15 s
+        rule.waitForIdle()
+        rule.onNode(hasText("21:05")).assertExists()
+        rule.onNode(hasText("20:47")).assertDoesNotExist()
+        // 21:05 + 1 h 52 min 50 s restantes : fin vers 22:58 (et plus 22:40)
+        rule.onAllNodes(hasText("22:58", substring = true)).fetchSemanticsNodes().let {
+            assertTrue("fin pas recalculée en ${theme.label}", it.isNotEmpty())
+        }
+        rule.onAllNodes(hasText("22:40", substring = true)).assertCountEquals(0)
+    }
+
+    /** Onglet Distribution : le nom de chaque acteur se lit en entier (deux lignes au besoin), sans « … ». */
+    @Test
+    fun `distribution, les noms des acteurs en entier`() {
+        showPause(theme)
+        press(Key.DirectionDown) // Reprendre → onglets
+        moveUntil(Key.DirectionRight, labelled("Distribution"), max = 4)
+        press(Key.DirectionDown) // dans la distribution
+        listOf("Timothée Chalamet", "Rebecca Ferguson").forEach { name ->
+            val layout = textLayout(name)
+            val cut = (0 until layout.lineCount).any { layout.isLineEllipsized(it) } || layout.didOverflowHeight
+            assertTrue("« $name » coupé en ${theme.label}", !cut)
+        }
     }
 
     @Test
@@ -329,10 +362,9 @@ class OverlayThemeTest(private val theme: UiTheme) : RemoteHarness() {
     fun `épisode suivant, les touches tiennent dans la carte`() {
         showUpNext()
         val node = rule.onNode(hasText("Non merci")).fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        assertTrue("« Non merci » rogné en $theme", layouts.isNotEmpty() && !layouts[0].hasVisualOverflow)
-        assertTrue("« Non merci » écrasé en $theme (${node.size.width} px)", node.size.width >= layouts[0].size.width)
+        val layout = textLayout("Non merci")
+        assertTrue("« Non merci » rogné en $theme", !layout.hasVisualOverflow)
+        assertTrue("« Non merci » écrasé en $theme (${node.size.width} px)", node.size.width >= layout.size.width)
     }
 
     @Test
