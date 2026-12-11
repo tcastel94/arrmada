@@ -28,8 +28,9 @@ héros étroit (un tiers de l'écran) et une police condensée peu confortable
 - Tout reste faisable à la télécommande : on voit toujours où est le focus,
   et aucun élément n'est inatteignable, dans aucun thème.
 - **Reprendre en un clic** : à l'ouverture, le focus est sur le premier
-  titre à reprendre (comme aujourd'hui), dans tous les thèmes ; s'il n'y a
-  rien à reprendre, sur le premier élément de la première rangée non vide.
+  élément de la première rangée affichée non vide, dans tous les thèmes
+  (règle d'aujourd'hui). Dans l'ordre par défaut, c'est le premier titre à
+  reprendre ; si le propriétaire a mis une autre rangée en tête, c'est elle.
 - Plus aucune trace du Tableau de bord dans l'appli (TV, tablette, téléphone).
 
 ## Hors périmètre
@@ -52,7 +53,9 @@ héros étroit (un tiers de l'écran) et une police condensée peu confortable
 
 - Un thème où la télécommande reste coincée (focus invisible, menu
   inatteignable) : sans le menu, on ne peut plus aller aux Réglages pour
-  changer de thème.
+  changer de thème. Garde-fou commun à tous les thèmes : sur l'accueil TV,
+  **Retour ramène le focus sur le menu** (un second Retour quitte l'appli,
+  comme aujourd'hui).
 - Faire ramer la Shield : pas de flou en temps réel (Android 11), pas
   d'animation permanente en plus du zoom lent du fond.
 - Du texte important dans les 5 % du bord de l'écran (certaines TV rognent
@@ -83,6 +86,24 @@ si besoin) :
   haut des tuiles (ce qu'il y a à lire) dépasse sous la rangée active. La
   rangée se déplace ou se masque dans *Réglages › Rangées de l'accueil*,
   comme les autres.
+- **Retour sur l'accueil ramène le focus sur le menu** (voir « À éviter
+  absolument ») : c'est l'usage sur Android TV, et la porte de sortie si
+  un déplacement au focus se passait mal sur la vraie Shield.
+
+### Maquettes et texte : qui a raison
+
+Les maquettes sont la **référence visuelle** : proportions, graisses des
+polices, couleurs, teintes. Ce document a raison partout où il s'en écarte
+**explicitement**. Écarts voulus :
+
+| Maquette | Ce qui est construit | Pourquoi |
+|---|---|---|
+| A, accueil : « Ajouts récents » dépasse sous « Reprendre » | C'est « En ce moment » (les deux tuiles) | Demande du propriétaire |
+| A, fiche : onglets Distribution / Bonus / Saga / Dans le même esprit / Fichier | Distribution puis carte technique, sans onglets | Le serveur n'envoie pas les trois autres |
+| B, accueil : carte « à la une » avec deux boutons et quatre points de pagination | La carte montre le titre au focus, sans bouton ni pagination | Un carrousel demande une sélection éditoriale et une animation permanente ; OK sur la vignette fait déjà l'action |
+| B, fiche : 4 cartes techniques dont « Dans le salon », rangée « Dans le même esprit » | 3 cartes (Vidéo, Audio, Sous-titres), pas de rangée | Données absentes de la fiche |
+| C, accueil : 4 petites tuiles en bas | Ce sont des rangées qui défilent | Pas d'écran « liste » derrière une tuile |
+| C et A, tuile Ce soir : « 3 films finis avant 23:00 » | « Avant 23:00 », les affiches des trois premiers titres, le premier avec son « fini vers 22:14 » | Sur une médiathèque de milliers de films, presque tout tient avant 23:00 : le nombre ne dit rien |
 
 ## Ce qui est construit
 
@@ -92,7 +113,7 @@ si besoin) :
 |---|---|---|---|---|---|
 | `cinema` (défaut) | Cinéma | Geist, titres en Unbounded | Barre du haut allégée | Image plein écran, grand héros, une rangée active | Image plein écran, sans boîtier |
 | `rail` | Rail | DM Sans | Menu latéral replié, qui se déplie | Carte « à la une » + rangées, titres sous les vignettes | Affiche à gauche, infos à droite, cartes techniques |
-| `mosaic` | Mosaïque | Bricolage Grotesque, titres en Playfair Display italique | Salutation + menu en pastilles | Tuiles (Reprendre, Ce soir, Téléchargements) puis rangées | Grand titre, boîtier et disque, tuiles d'infos |
+| `mosaic` | Mosaïque | Bricolage Grotesque (titres de tuiles, libellés), Geist (texte courant), grands titres en Playfair Display italique | Salutation + menu en pastilles | Tuiles (Reprendre, Ce soir, Téléchargements) puis rangées | Grand titre, boîtier et disque, tuiles d'infos |
 | `classic` | Classique | Roboto Condensed (actuelle) | Barre du haut actuelle, sans l'outil Tableau de bord | Accueil actuel | Fiche actuelle |
 
 - Le choix est stocké dans les préférences de l'appli (clé `ui_theme`).
@@ -104,11 +125,14 @@ si besoin) :
   « Classique », police du thème.
 - Les couleurs (fond nuit `#0A0E16`, accent `#4A9EFF`) et la règle
   blanc = focus / bleu = en cours sont communes à tous les thèmes.
-- **Polices** : embarquées dans l'APK (fichiers statiques, graisses
-  400 / 600 / 700 ; 700 seul pour Unbounded, 700 italique seul pour
-  Playfair), réduits aux caractères latins. Toutes sous licence SIL OFL
-  1.1 : le texte de la licence est ajouté au dépôt. Environ 0,6 Mo de plus
-  dans l'APK (mesuré : 11 fichiers, 624 Ko).
+  Mosaïque teinte en plus ses tuiles avec la couleur de l'affiche du titre
+  (le calcul existe déjà : c'est celui du halo des vignettes au focus) ;
+  le texte reste blanc et le focus reste blanc.
+- **Polices** : embarquées dans l'APK en fichiers statiques réduits aux
+  caractères latins, deux ou trois graisses par famille, choisies au plus
+  près des maquettes. Toutes sous licence SIL OFL 1.1 : le texte de la
+  licence est ajouté au dépôt. Moins de 1 Mo de plus dans l'APK (essai
+  mesuré : 11 fichiers, 624 Ko).
 
 ### 2. Accueil « Cinéma »
 
@@ -127,7 +151,7 @@ si besoin) :
 │ ║  (focus)  ║ │          │ │          │ │          │                       │
 │ ╚═══════════╝ └──────────┘ └──────────┘ └──────────┘                       │
 │ En ce moment                                                               │
-│ ┌ CE SOIR · 3 titres finis avant 23:00 ┐ ┌ TÉLÉCHARGEMENTS · 2 en cours ─┐ │
+│ ┌ CE SOIR · avant 23:00 ───────────────┐ ┌ TÉLÉCHARGEMENTS · 2 en cours ─┐ │
 └────────────────────────────────────────────────────────────────────────────┘
         (la rangée suivante dépasse en bas de l'écran)
 ```
@@ -155,10 +179,11 @@ si besoin) :
 
 Nouvelle rangée de l'accueil, deux tuiles larges qui remplissent la largeur :
 
-- **Ce soir** : « 3 titres finis avant 23:00 » (l'horaire que l'écran *Ce
-  soir* ouvrirait d'office ; mêmes règles que cet écran), avec les affiches
-  des premiers titres. OK ouvre l'écran *Ce soir*. Rien ne tient : « Rien
-  ne tient avant 23:00 ».
+- **Ce soir** : « Avant 23:00 » (l'horaire que l'écran *Ce soir*
+  ouvrirait d'office), les affiches des trois premiers titres que cet
+  écran listerait (mêmes règles, même ordre), et le premier avec son
+  « fini vers 22:14 ». Pas de nombre de titres. OK ouvre l'écran *Ce
+  soir*. Rien ne tient : « Rien ne tient avant 23:00 ».
 - **Téléchargements** : nombre en cours, titre du premier, barre de
   progression, « prêt vers 21:02 » quand la durée restante est connue. OK
   ouvre l'écran *Téléchargements*. File vide : « Rien en cours ».
@@ -210,9 +235,12 @@ la TV » et le clic sur un acteur marchent comme aujourd'hui.
   Découvrir, Applis, Réglages*) ; *Ce soir* et *Téléchargements* sont les
   tuiles.
 - **Tuiles** : grande tuile *Reprendre* (premier titre à reprendre, focus
-  de départ, OK relance la lecture), tuiles *Ce soir* et *Téléchargements*
-  (les mêmes qu'au § 3). Sans rien à reprendre : la grande tuile montre le
-  dernier ajout.
+  de départ, OK relance la lecture) ; à sa droite, tuiles *Ce soir* et
+  *Téléchargements* (les mêmes qu'au § 3). Sans rien à reprendre : la
+  grande tuile montre le dernier ajout. Les trois tuiles sont **toujours
+  affichées** dans ce thème, quel que soit *Réglages › Rangées de
+  l'accueil* (sinon *Ce soir* et *Téléchargements* deviendraient
+  inatteignables) ; ce réglage n'agit que sur les rangées du dessous.
 - **Dessous** : les rangées en affiches (Reprendre, Ma liste, Ajouts
   récents…), qui défilent. Les quatre petites tuiles du bas de la maquette
   (Ajouts récents, Saga, Ma liste, Bientôt) sont ces rangées : il n'existe
@@ -260,9 +288,11 @@ web app.
   menu de chaque thème, pour le menu « Plus » et pour *Réglages › Thème* ;
   les captures téléphone / tablette restent en mise en page Classique.
 - **Télécommande** (Robolectric, appuis de touches simulés), pour chaque
-  thème : focus de départ sur le premier titre à reprendre ; Bas atteint
-  « En ce moment » ; depuis la première rangée, on atteint le menu puis
-  *Réglages* ; dans Rail, Gauche ouvre le menu et Droite revient.
+  thème : focus de départ sur le premier titre à reprendre ; on atteint
+  les tuiles *Ce soir* et *Téléchargements* (Bas ; Droite dans Mosaïque) ;
+  depuis la première rangée, on atteint le menu puis *Réglages* ; Retour
+  ramène le focus sur le menu ; dans Rail, Gauche ouvre le menu et Droite
+  revient.
   Faisabilité vérifiée par un essai jetable sur l'accueil actuel (touches
   simulées, lecture de l'élément au focus). Cet essai a montré que le
   **focus de départ de l'accueil actuel n'est pas posé** dans les tests :
