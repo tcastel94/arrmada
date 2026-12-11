@@ -1,6 +1,6 @@
 # Refonte de l'interface de l'appli TV : thème « Cinéma », thèmes au choix
 
-Date : 11/12/2026. Statut : **à valider**. Concerne l'appli Android
+Date : 11/12/2026. Statut : **validé par le propriétaire** (11/12/2026). Concerne l'appli Android
 ([ADR-007](../../adr/007-appli-android-native.md)), surtout sur la Shield Pro.
 Maquettes vues par le propriétaire : [ArrMada TV : 3 pistes de refonte](https://claude.ai/artifact/8YnHrMVaWoybU9Xgf3im9s).
 
