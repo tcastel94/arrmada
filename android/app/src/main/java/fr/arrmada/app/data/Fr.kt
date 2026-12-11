@@ -52,6 +52,14 @@ object Fr {
         }
     }
 
+    /** Temps restant de *arr (« 00:13:00 », « 1.02:03:04 ») en secondes ; absent ou illisible → null. */
+    fun seconds(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        val m = TIMESPAN.find(raw) ?: return null
+        val days = m.groupValues[1].toLongOrNull() ?: 0
+        return ((days * 24 + m.groupValues[2].toLong()) * 60 + m.groupValues[3].toLong()) * 60 + m.groupValues[4].toLong()
+    }
+
     /** « 2026-10-17T20:41:05+00:00 » → heure locale ; illisible → null. */
     fun parseIso(value: String?, zone: ZoneId = ZoneId.systemDefault()): LocalDateTime? {
         if (value.isNullOrBlank()) return null

@@ -321,6 +321,7 @@ fun HomeContent(state: HomeState, absolute: (String?) -> String?, onRetry: () ->
                                     modifier = if (focusFirst && entry == state.resume.first()) Modifier.focusRequester(firstFocus) else Modifier,
                                 )
                             }
+                            HomeLayoutLogic.Row.NOW -> Unit // tuiles « Ce soir » et « Téléchargements » : dessinées avec les gabarits de thème
                             HomeLayoutLogic.Row.SAGAS -> ContentRow(row.label, state.sagas, key = { "s" + it.id }) { saga ->
                                 // Affiche du prochain film à voir, « 3 vus sur 8 » en étiquette
                                 PosterCard(
@@ -393,6 +394,7 @@ fun HomeContent(state: HomeState, absolute: (String?) -> String?, onRetry: () ->
 /** Rangée sans carte : elle ne s'affiche pas (et ne peut pas prendre le focus de départ). */
 private fun rowIsEmpty(row: HomeLayoutLogic.Row, state: HomeState): Boolean = when (row) {
     HomeLayoutLogic.Row.RESUME -> state.resume.isEmpty()
+    HomeLayoutLogic.Row.NOW -> true // pas encore dessinée : ne prend pas le focus de départ
     HomeLayoutLogic.Row.SAGAS -> state.sagas.isEmpty()
     HomeLayoutLogic.Row.WATCHLIST -> state.watchlist.isEmpty()
     HomeLayoutLogic.Row.RECENT -> state.recent.isEmpty()
