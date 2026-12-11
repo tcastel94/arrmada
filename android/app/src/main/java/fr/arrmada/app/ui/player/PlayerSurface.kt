@@ -618,6 +618,7 @@ internal fun PlayerSurface(
             absolute = app.api::absolute,
             onAcceptQuality = streams::acceptQualityCard,
             onDeclineQuality = streams::declineQualityCard,
+            showTitle = meta?.title,
         )
 
         // Menu pause façon Apple TV
@@ -689,6 +690,8 @@ internal fun PlayerSurface(
                 count = session.steps.size,
                 onRate = { rate(it) },
                 onSkip = { rate(null) },
+                title = meta?.title,
+                poster = app.api.absolute(meta?.poster),
             )
         }
     }

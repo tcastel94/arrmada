@@ -9,6 +9,15 @@ import androidx.compose.ui.unit.dp
 import fr.arrmada.app.data.AmpDevice
 import fr.arrmada.app.data.SoundAdvisor
 import fr.arrmada.app.data.UiTheme
+import fr.arrmada.app.data.EpisodeInfo
+import fr.arrmada.app.data.Recap
+import fr.arrmada.app.data.TraktStep
+import fr.arrmada.app.ui.player.PlayRequest
+import fr.arrmada.app.ui.player.RatingCard
+import fr.arrmada.app.ui.player.RecapScreen
+import fr.arrmada.app.ui.player.UpNext
+import fr.arrmada.app.ui.player.UpNextCard
+import fr.arrmada.app.ui.theme.ArrMadaTheme
 import fr.arrmada.app.ui.player.AudioContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,6 +26,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -256,4 +267,95 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
     private fun kickerText(kicker: String): String =
         rule.onAllNodes(hasText(kicker, ignoreCase = true), useUnmergedTree = true).fetchSemanticsNodes()
             .first().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+}
+
+/**
+ * Cartes posées sur l'image pendant la lecture, note Trakt de fin et
+ * « Précédemment dans », dans chaque thème (planches « Pendant la lecture »).
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class OverlayThemeTest(private val theme: UiTheme) : RemoteHarness() {
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun themes(): List<Array<Any>> = UiTheme.entries.map { arrayOf<Any>(it) }
+    }
+
+    private var rated: Int? = null
+
+    // Noms ASCII : un lambda composable dans une méthode au nom accentué donne un nom de classe que le build refuse
+    private fun showUpNext() {
+        val next = UpNext(PlayRequest("episode", 280619, 2, 5), "S02E05", "Apogée", "https://img/next")
+        rule.setContent { ArrMadaTheme(theme) { UpNextCard(next, 7, absolute = { it }, show = "The Expanse") } }
+        rule.waitForIdle()
+    }
+
+    private fun showRating() {
+        rule.setContent {
+            ArrMadaTheme(theme) {
+                RatingCard(
+                    TraktStep("movie", "Ce film"), position = 0, count = 1,
+                    onRate = { rated = it }, onSkip = {},
+                    title = "Dune", poster = "https://img/poster-dune",
+                )
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun showRecap() {
+        val previous = EpisodeInfo(seasonNumber = 2, episodeNumber = 4, title = "Retour sur Cérès", overview = "Holden revient sur Cérès.")
+        val recap = Recap(seriesTitle = "The Expanse", previous = previous, awayDays = 12, fanart = "https://img/fanart-expanse")
+        rule.setContent { ArrMadaTheme(theme) { RecapScreen(recap, "S02E05", { it }, onStart = {}, onReplayPrevious = {}, onExit = {}) } }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun `épisode suivant nomme la série`() {
+        assumeTrue("Classique inchangé", theme != UiTheme.CLASSIC)
+        showUpNext()
+        rule.onNode(hasText("The Expanse", substring = true)).assertExists()
+    }
+
+    /**
+     * « Retour · Non merci » doit se lire en entier : une carte trop étroite
+     * rogne le libellé (« Retour No ») ou l'écrase à 0 px.
+     */
+    @Test
+    fun `épisode suivant, les touches tiennent dans la carte`() {
+        showUpNext()
+        val node = rule.onNode(hasText("Non merci")).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue("« Non merci » rogné en $theme", layouts.isNotEmpty() && !layouts[0].hasVisualOverflow)
+        assertTrue("« Non merci » écrasé en $theme (${node.size.width} px)", node.size.width >= layouts[0].size.width)
+    }
+
+    @Test
+    fun `note Trakt, flèches et OK notent comme avant`() {
+        showRating()
+        press(Key.DirectionRight, times = 4) // 4 demi-étoiles : 2 étoiles
+        press(Key.DirectionCenter)
+        assertEquals(4, rated)
+    }
+
+    @Test
+    fun `mosaïque, la note en grand`() {
+        assumeTrue("note en grand : Mosaïque seulement", theme == UiTheme.MOSAIC)
+        showRating()
+        press(Key.DirectionRight, times = 8)
+        rule.onNode(hasText("4")).assertExists()
+        rule.onNode(hasText("sur 5", substring = true)).assertExists()
+    }
+
+    @Test
+    fun `précédemment dans, surtitre gris`() {
+        assumeTrue("Classique inchangé", theme != UiTheme.CLASSIC)
+        showRecap()
+        assertTrue("surtitre bleu en ${theme.label}", blueness("Précédemment dans The Expanse") < 40)
+    }
 }

@@ -678,11 +678,11 @@ class ScreenshotTest {
     fun lecteurIntroEtSuivant() {
         val next = UpNext(PlayRequest("episode", 280619, 2, 5), "S02E05", "Home", "https://img/next")
         captureRoboImage(shot("13-lecteur-intro-suivant")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF203040))) {
                     Column(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp)) {
                         SkipButton("Passer l’intro")
-                        Box(Modifier.padding(top = 24.dp)) { UpNextCard(next, 7) { it } }
+                        Box(Modifier.padding(top = 24.dp)) { UpNextCard(next, 7, absolute = { it }) }
                     }
                 }
             }
@@ -962,7 +962,73 @@ class ScreenshotTest {
         )
         val recap = Recap(seriesTitle = "The Expanse", previous = previous, awayDays = 12, fanart = "https://img/fanart-expanse")
         captureRoboImage(shot("40-precedemment-dans")) {
-            ArrMadaTheme { RecapScreen(recap, "S02E05", noAbsolute, onStart = {}, onReplayPrevious = {}, onExit = {}) }
+            ArrMadaTheme(UiTheme.CLASSIC) { RecapScreen(recap, "S02E05", noAbsolute, onStart = {}, onReplayPrevious = {}, onExit = {}) }
         }
     }
+
+    // ── Pendant la lecture, un habillage par thème ──
+
+    /** « Passer l'intro », « Passer en 1080p ? » et « Épisode suivant », posés en bas à droite comme dans le lecteur. */
+    private fun cardsShot(name: String, theme: UiTheme) {
+        val next = UpNext(PlayRequest("episode", 280619, 2, 5), "S02E05", "Apogée", "https://img/next")
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-lecture", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Column(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 28.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+                    ) {
+                        SkipButton("Passer l’intro")
+                        fr.arrmada.app.ui.player.QualityCard(
+                            "Le réseau ne suit pas ce fichier 4K. Passer en 1080p ?",
+                            accept = "Passer en 1080p", decline = "Non merci", onAccept = {}, onDecline = {},
+                        )
+                        UpNextCard(next, 7, absolute = { it }, show = "The Expanse")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Note Trakt de fin de film : déjà noté 3,5 ★ (revisionnage). */
+    private fun ratingShot(name: String, theme: UiTheme) {
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-lecture", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    fr.arrmada.app.ui.player.RatingCard(
+                        fr.arrmada.app.data.TraktStep("movie", "Ce film", current = 7), position = 0, count = 1,
+                        onRate = {}, onSkip = {}, title = "Dune", poster = "https://img/poster-dune",
+                    )
+                }
+            }
+        }
+    }
+
+    /** « Précédemment dans » : The Expanse, pas regardée depuis 12 jours. */
+    private fun recapShot(name: String, theme: UiTheme) {
+        val previous = EpisodeInfo(
+            seasonNumber = 2, episodeNumber = 4, title = "Retour sur Cérès", hasFile = true,
+            overview = "Holden et l’équipage du Rocinante reviennent sur Cérès, où la station est en pleine révolte. " +
+                "Miller enquête sur la disparition de Julie Mao et découvre un lien avec la protomolécule.",
+        )
+        val recap = Recap(seriesTitle = "The Expanse", previous = previous, awayDays = 12, fanart = "https://img/fanart-expanse")
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) { RecapScreen(recap, "S02E05", noAbsolute, onStart = {}, onReplayPrevious = {}, onExit = {}) }
+        }
+    }
+
+    @Test fun cartesLectureCinema() = cardsShot("59-cartes-lecture-cinema", UiTheme.CINEMA)
+    @Test fun cartesLectureRail() = cardsShot("59-cartes-lecture-rail", UiTheme.RAIL)
+    @Test fun cartesLectureMosaique() = cardsShot("59-cartes-lecture-mosaique", UiTheme.MOSAIC)
+    @Test fun noteTraktCinema() = ratingShot("59-note-trakt-cinema", UiTheme.CINEMA)
+    @Test fun noteTraktRail() = ratingShot("59-note-trakt-rail", UiTheme.RAIL)
+    @Test fun noteTraktMosaique() = ratingShot("59-note-trakt-mosaique", UiTheme.MOSAIC)
+    @Test fun precedemmentCinema() = recapShot("60-precedemment-cinema", UiTheme.CINEMA)
+    @Test fun precedemmentRail() = recapShot("60-precedemment-rail", UiTheme.RAIL)
+    @Test fun precedemmentMosaique() = recapShot("60-precedemment-mosaique", UiTheme.MOSAIC)
 }

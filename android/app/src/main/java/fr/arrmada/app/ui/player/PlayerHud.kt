@@ -55,6 +55,7 @@ internal fun BoxScope.PlayerHud(
     absolute: (String?) -> String?,
     onAcceptQuality: () -> Unit,
     onDeclineQuality: () -> Unit,
+    showTitle: String? = null, // la série en cours : carte Épisode suivant des thèmes refaits
 ) {
     // Barre discrète après une avance / un retour rapide
     AnimatedVisibility(
@@ -112,7 +113,7 @@ internal fun BoxScope.PlayerHud(
         exit = fadeOut() + slideOutHorizontally { it },
         modifier = Modifier.align(Alignment.BottomEnd).padding(end = gutter, bottom = 48.dp),
     ) {
-        upNext?.let { UpNextCard(it, countdown, absolute) }
+        upNext?.let { UpNextCard(it, countdown, absolute, show = showTitle) }
     }
 
     // Carte « Le réseau ne suit pas ce fichier… Passer en 1080p ? » (ADR-012)
