@@ -105,6 +105,7 @@ import fr.arrmada.app.ui.player.PauseMenu
 import fr.arrmada.app.ui.player.RecapScreen
 import fr.arrmada.app.data.Recap
 import fr.arrmada.app.data.WatchlistItem
+import fr.arrmada.app.data.UiTheme
 import fr.arrmada.app.ui.player.SubtitleDownload
 import fr.arrmada.app.ui.player.selectedSound
 import fr.arrmada.app.data.SoundAdvisor
@@ -145,61 +146,8 @@ class ScreenshotTest {
     @Before
     fun setUp() {
         Motion.enabled = false
-        // Images factices : un aplat de couleur stable par adresse
-        Coil.setImageLoader(
-            ImageLoader.Builder(RuntimeEnvironment.getApplication())
-                .components { add(FakeImages) }
-                .build()
-        )
-    }
-
-    /**
-     * Fausses images (affiches, fonds, photos) : une « jaquette » abstraite
-     * dessinée à partir de l'URL (dégradé + halo + bas assombri), stable d'une
-     * capture à l'autre. Aucune vraie affiche (droits) et pas de réseau.
-     */
-    private object FakeImages : Interceptor {
-        private val palette = intArrayOf(0xFF2B4C7E.toInt(), 0xFF6B3A5B.toInt(), 0xFF2E6B5E.toInt(), 0xFF7A5C2E.toInt(), 0xFF3F3F7F.toInt(), 0xFF5E2E2E.toInt())
-        private val cache = HashMap<String, Bitmap>()
-
-        override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-            val key = chain.request.data.toString()
-            val bitmap = synchronized(cache) { cache.getOrPut(key) { artwork(abs(key.hashCode())) } }
-            return SuccessResult(
-                drawable = BitmapDrawable(RuntimeEnvironment.getApplication().resources, bitmap),
-                request = chain.request,
-                dataSource = DataSource.MEMORY,
-            )
-        }
-
-        /** Carré de 720 px : recadré en affiche (2:3) comme en fond (16:9). */
-        private fun artwork(seed: Int): Bitmap {
-            val size = 720f
-            val top = palette[seed % palette.size]
-            val bottom = palette[(seed / 7) % palette.size]
-            val bitmap = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.shader = LinearGradient(0f, 0f, size, size, top, bottom, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, size, size, paint)
-            // Halo lumineux, placé différemment pour chaque image
-            val cx = size * (0.2f + (seed % 60) / 100f)
-            val cy = size * (0.15f + (seed / 60 % 40) / 100f)
-            paint.shader = RadialGradient(cx, cy, size * 0.6f, 0x88FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
-            canvas.drawCircle(cx, cy, size * 0.6f, paint)
-            // Bandes diagonales discrètes, comme un motif d'affiche
-            paint.shader = null
-            paint.color = 0x14FFFFFF
-            paint.strokeWidth = size * 0.05f
-            for (i in 0..4) {
-                val x = size * (i * 0.28f - 0.2f) + (seed % 40)
-                canvas.drawLine(x, size, x + size * 0.6f, 0f, paint)
-            }
-            // Bas assombri (lisibilité du titre posé dessus)
-            paint.shader = LinearGradient(0f, size * 0.55f, 0f, size, 0x00000000, 0xB0000000.toInt(), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, size * 0.55f, size, size, paint)
-            return bitmap
-        }
+        // Images factices (TestImages.kt) : pas de réseau pendant les tests
+        installFakeImages()
     }
 
     private fun shot(name: String) = "build/outputs/roborazzi/$name.png"
@@ -245,7 +193,11 @@ class ScreenshotTest {
     private fun homeState() = HomeState(
         loading = false,
         resume = listOf(
-            ResumeEntry(WatchState(mediaType = "movie", id = "1001", position = 2530, total = 9300), movie(1, "Dune", 2021)),
+            // Fichier 4K Dolby Vision Atmos : ses pastilles s'affichent dans le héros
+            ResumeEntry(
+                WatchState(mediaType = "movie", id = "1001", position = 2530, total = 9300),
+                movie(1, "Dune", 2021).copy(quality = "Bluray-2160p", resolution = JsonPrimitive(2160), dynamicRange = "DV HDR10", audioCodec = "TrueHD Atmos"),
+            ),
             ResumeEntry(WatchState(mediaType = "episode", idType = "tvdb", id = "305288", season = 4, episode = 3, title = "La traque", position = 1200, total = 3000), movie(11, "Stranger Things", 2016).copy(type = "series")),
             ResumeEntry(WatchState(mediaType = "movie", id = "1003", position = 5000, total = 10140), movie(3, "Interstellar", 2014)),
         ),
@@ -256,12 +208,38 @@ class ScreenshotTest {
         recent = titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i) },
         forYou = titles.take(6).mapIndexed { i, t -> TmdbItem(tmdbId = 5000L + i, title = "$t 2", posterUrl = "https://img/r$i", year = "2026") },
         upcoming = titles.take(5).mapIndexed { i, t -> CalendarEntry(id = "c$i", title = t, label = "2026", posterUrl = "https://img/u$i", airDate = "2026-11-0${i + 1}T00:00:00Z") },
+        // Rangée « En ce moment » : la file de l'écran Téléchargements, les candidats de l'écran Ce soir
+        queue = board().queue,
+        tonight = TonightLogic.candidates(
+            listOf(WatchState(mediaType = "movie", id = "1003", position = 5000, total = 10140, updatedAt = "2026-10-21T19:00:00")),
+            titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i).copy(runtime = 85 + i * 9) },
+            emptyList(),
+        ),
     )
 
     @Test
     fun accueil() {
+        // Thème par défaut : Cinéma
         captureRoboImage(shot("01-accueil")) {
-            ArrMadaTheme { HomeContent(homeState(), noAbsolute, {}, HomeActions()) }
+            ArrMadaTheme { HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas), now = evening) }
+        }
+    }
+
+    @Test
+    fun accueilClassique() {
+        // Thème Classique : l'accueil d'origine, plus la rangée « En ce moment »
+        captureRoboImage(shot("47-accueil-classique")) {
+            ArrMadaTheme(UiTheme.CLASSIC) { HomeContent(homeState(), noAbsolute, {}, HomeActions(), now = evening) }
+        }
+    }
+
+    @Test
+    fun accueilCinemaTitreLong() {
+        // Titre très long : deux lignes au plus dans le héros, rien ne déborde sur les rangées
+        val long = "Le Seigneur des anneaux : La Communauté de l’anneau"
+        val state = homeState().let { it.copy(resume = listOf(it.resume.first().copy(item = movie(1, long, 2001))) + it.resume.drop(1), queue = emptyList()) }
+        captureRoboImage(shot("48-accueil-cinema-titre-long")) {
+            ArrMadaTheme { HomeContent(state, noAbsolute, {}, HomeActions(), now = evening) }
         }
     }
 
@@ -686,7 +664,7 @@ class ScreenshotTest {
         captureRoboImage(shot("30-telephone-accueil")) {
             OnScreen(phone) {
                 TouchShell(selected = "home", visible = true, onGo = {}) {
-                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false))
+                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false), now = evening)
                 }
             }
         }
@@ -742,7 +720,7 @@ class ScreenshotTest {
         captureRoboImage(shot("36-tablette-accueil")) {
             OnScreen(tablet) {
                 TouchShell(selected = "home", visible = true, onGo = {}) {
-                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false))
+                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false), now = evening)
                 }
             }
         }

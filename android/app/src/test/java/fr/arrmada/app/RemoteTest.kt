@@ -1,0 +1,311 @@
+package fr.arrmada.app
+
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import fr.arrmada.app.data.HomeLayoutLogic
+import fr.arrmada.app.data.LibraryItem
+import fr.arrmada.app.data.QueueItem
+import fr.arrmada.app.data.ResumeEntry
+import fr.arrmada.app.data.TonightLogic
+import fr.arrmada.app.data.UiTheme
+import fr.arrmada.app.data.WatchState
+import fr.arrmada.app.ui.components.Motion
+import fr.arrmada.app.ui.home.HomeActions
+import fr.arrmada.app.ui.home.HomeContent
+import fr.arrmada.app.ui.home.HomeState
+import fr.arrmada.app.ui.theme.ArrMadaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDateTime
+import kotlin.math.abs
+
+/*
+ * Tests « télécommande » de l'accueil TV, sans appareil : Robolectric simule
+ * Android, on envoie les touches du pavé directionnel (Haut, Bas, OK,
+ * Retour) et on regarde quel élément a le focus. C'est l'équivalent d'un
+ * test de bout en bout au clavier : il attrape ce qu'une capture d'écran ne
+ * voit pas (télécommande bloquée, focus nulle part, Retour qui ferme tout).
+ *
+ * Limite : la fluidité et le rendu sur le téléviseur ne se vérifient que
+ * sur la Shield.
+ */
+
+/** Écran TV 1080p et de quoi jouer l'accueil et lui envoyer des touches. */
+@OptIn(ExperimentalTestApi::class)
+abstract class RemoteHarness {
+
+    /** L'activité vide des tests Compose n'est pas dans le manifeste de l'appli : on la déclare à Robolectric. */
+    @get:Rule(order = 0)
+    val declare = object : ExternalResource() {
+        override fun before() {
+            val app = RuntimeEnvironment.getApplication()
+            val info = ActivityInfo().apply {
+                name = ComponentActivity::class.java.name
+                packageName = app.packageName
+            }
+            shadowOf(app.packageManager).addOrUpdateActivity(info)
+        }
+    }
+
+    @get:Rule(order = 1)
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    protected val evening: LocalDateTime = LocalDateTime.of(2026, 10, 21, 20, 47)
+
+    /** Écrans demandés à la navigation (« queue », « settings »…) et titres dont la lecture a été lancée. */
+    protected val went = mutableListOf<String>()
+    protected val resumed = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        Motion.enabled = false // pas d'animation sans fin : l'écran doit pouvoir être « au repos »
+        installFakeImages()
+    }
+
+    private fun movie(id: Int, title: String) = LibraryItem(
+        externalId = id.toString(), tmdbId = 1000L + id, title = title, year = 2010 + id, genres = listOf("Science-fiction"),
+        posterUrl = "https://img/p$id", fanartUrl = "https://img/f$id", hasFile = true, runtime = 85 + id * 9, overview = "Résumé de $title.",
+    )
+
+    private val library = listOf("Dune", "Oppenheimer", "Interstellar", "Arrival", "Tenet", "Gravity").mapIndexed { i, t -> movie(i + 1, t) }
+
+    /** Accueil garni : deux titres à reprendre, des ajouts récents, un téléchargement, des idées pour ce soir. */
+    protected fun fullState(): HomeState {
+        val states = listOf(
+            WatchState(mediaType = "movie", id = "1001", position = 2530, total = 9300, updatedAt = "2026-10-21T19:00:00"),
+            WatchState(mediaType = "movie", id = "1003", position = 5000, total = 10140, updatedAt = "2026-10-20T19:00:00"),
+        )
+        return HomeState(
+            loading = false,
+            resume = listOf(ResumeEntry(states[0], library[0]), ResumeEntry(states[1], library[2])),
+            recent = library,
+            queue = listOf(QueueItem(id = 801, title = "Oppenheimer", progress = 41.0, timeLeft = "00:38:00", posterUrl = "https://img/p2")),
+            tonight = TonightLogic.candidates(states, library, emptyList()),
+        )
+    }
+
+    protected fun actions(rows: List<HomeLayoutLogic.Row> = HomeLayoutLogic.visible(HomeLayoutLogic.DEFAULT)) =
+        HomeActions(go = { went += it }, resume = { resumed += it.title }, rows = rows)
+
+    /** Thème imposé après coup (changement de thème accueil ouvert) ; null : celui donné à [show]. */
+    protected var liveTheme by mutableStateOf<UiTheme?>(null)
+
+    /**
+     * Affiche l'accueil dans [theme], comme au lancement de l'appli.
+     *
+     * Le contenu de l'écran est décrit ici et pas dans les tests : un test
+     * au nom accentué qui contiendrait ce bloc produirait un fichier de
+     * classe au nom accentué, que la machine de build refuse d'écrire.
+     */
+    protected fun show(theme: UiTheme, state: HomeState = fullState(), actions: HomeActions = actions()) {
+        rule.setContent { ArrMadaTheme(liveTheme ?: theme) { HomeContent(state, { it }, {}, actions, now = evening) } }
+        rule.waitForIdle()
+    }
+
+    /** Appuie sur une touche de la télécommande (dans la fenêtre du dessus : un menu ouvert reçoit les touches). */
+    protected fun press(key: Key, times: Int = 1) {
+        repeat(times) {
+            rule.onAllNodes(isRoot()).onLast().performKeyInput { pressKey(key) }
+            rule.waitForIdle()
+        }
+    }
+
+    /** Touche Retour de la télécommande. */
+    protected fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    /** L'élément qui a le focus (il doit y en avoir un, et un seul). */
+    protected fun focused() = rule.onNode(isFocused())
+
+    /** Élément qui porte ce texte : son libellé, sa description, ou ceux de son contenu. */
+    protected fun labelled(text: String): SemanticsMatcher {
+        val own = hasText(text, substring = true) or hasContentDescription(text, substring = true)
+        return own or hasAnyDescendant(own)
+    }
+
+    protected fun inMenu(): SemanticsMatcher = hasTestTag("menu") or hasAnyAncestor(hasTestTag("menu"))
+
+    /** Répète [key] jusqu'à ce que le focus soit sur [target] ; échoue s'il ne l'atteint pas. */
+    protected fun moveUntil(key: Key, target: SemanticsMatcher, max: Int = 12) {
+        repeat(max) {
+            if (rule.onAllNodes(isFocused() and target).fetchSemanticsNodes().isNotEmpty()) return
+            press(key)
+        }
+        focused().assert(target)
+    }
+
+    /** Bord haut, en pixels, de l'élément étiqueté [tag]. */
+    protected fun topOf(tag: String): Float = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+}
+
+/** Ce que la télécommande doit permettre dans tous les thèmes. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class RemoteTest(private val theme: UiTheme) : RemoteHarness() {
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.CLASSIC).map { arrayOf<Any>(it) }
+    }
+
+    /** Touche qui mène du premier titre à reprendre à la tuile « Ce soir », puis à « Téléchargements ». */
+    private val toTiles: Key get() = if (theme == UiTheme.MOSAIC) Key.DirectionRight else Key.DirectionDown
+    private val betweenTiles: Key get() = if (theme == UiTheme.MOSAIC) Key.DirectionDown else Key.DirectionRight
+
+    @Test
+    fun `au lancement, le focus est sur le premier titre à reprendre`() {
+        show(theme)
+        focused().assert(labelled("Dune"))
+    }
+
+    @Test
+    fun `OK sur le premier titre lance sa lecture`() {
+        show(theme)
+        press(Key.DirectionCenter)
+        assertEquals(listOf("Dune"), resumed)
+    }
+
+    @Test
+    fun `les tuiles Ce soir et Téléchargements s'atteignent et s'ouvrent`() {
+        show(theme)
+        moveUntil(toTiles, hasTestTag("tile-tonight"), max = 3)
+        press(betweenTiles)
+        focused().assert(hasTestTag("tile-downloads"))
+        press(Key.DirectionCenter)
+        assertEquals(listOf("queue"), went)
+    }
+
+    @Test
+    fun `Retour ramène au menu, un second Retour quitte`() {
+        show(theme)
+        press(toTiles) // n'importe où dans le contenu
+        back()
+        focused().assert(inMenu())
+        assertFalse("le premier Retour ne doit pas fermer l'appli", rule.activity.isFinishing)
+        back()
+        assertTrue("depuis le menu, Retour quitte", rule.activity.isFinishing)
+    }
+
+    @Test
+    fun `du menu on atteint les Réglages`() {
+        show(theme)
+        back() // focus sur « Accueil »
+        when (theme) {
+            // Barre complète : le pictogramme Réglages est au bout à droite
+            UiTheme.CLASSIC -> moveUntil(Key.DirectionRight, labelled("Réglages"))
+            // Menu latéral : Réglages est en bas
+            UiTheme.RAIL -> moveUntil(Key.DirectionDown, labelled("Réglages"))
+            // Menu court : Réglages est rangé sous « Plus »
+            UiTheme.CINEMA, UiTheme.MOSAIC -> {
+                moveUntil(Key.DirectionRight, labelled("Plus"))
+                press(Key.DirectionCenter)
+                rule.onNode(isDialog()).assertExists()
+                moveUntil(Key.DirectionDown, labelled("Réglages") and hasAnyAncestor(isDialog()))
+            }
+        }
+        press(Key.DirectionCenter)
+        assertEquals(listOf("settings"), went)
+    }
+
+    @Test
+    fun `accueil sans aucun titre, le focus va sur la tuile Ce soir`() {
+        show(theme, state = HomeState(loading = false))
+        focused().assert(hasTestTag("tile-tonight"))
+    }
+
+    @Test
+    fun `toutes les rangées masquées, la télécommande garde un point d'appui`() {
+        show(theme, actions = actions(rows = emptyList()))
+        // Mosaïque garde ses tuiles du haut quoi qu'il arrive ; ailleurs il ne reste que le menu
+        if (theme == UiTheme.MOSAIC) focused().assert(labelled("Dune")) else focused().assert(inMenu())
+    }
+
+    @Test
+    fun `changer de thème accueil ouvert, le focus est reposé`() {
+        show(theme)
+        press(toTiles)
+        liveTheme = if (theme == UiTheme.CLASSIC) UiTheme.CINEMA else UiTheme.CLASSIC
+        rule.waitForIdle()
+        rule.onAllNodes(isFocused()).assertCountEquals(1)
+        focused().assert(labelled("Dune"))
+    }
+}
+
+/** Ce qui est propre à un thème. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class RemoteThemeTest : RemoteHarness() {
+
+    @Test
+    fun `Cinéma, Bas cale la rangée suivante à la place de la première`() {
+        show(UiTheme.CINEMA)
+        val top = topOf("row-resume")
+        press(Key.DirectionDown)
+        focused().assert(hasTestTag("tile-tonight"))
+        assertTrue("« En ce moment » doit monter à la place de « Reprendre »", abs(topOf("row-now") - top) <= 2f)
+        // Et Haut la redescend : « Reprendre » revient à sa place, focus sur un de ses titres
+        press(Key.DirectionUp)
+        focused().assert(hasAnyAncestor(hasTestTag("row-resume")))
+        assertTrue("« Reprendre » doit revenir en haut de la zone", abs(topOf("row-resume") - top) <= 2f)
+    }
+
+    @Test
+    fun `Cinéma, Haut depuis la première rangée monte au menu`() {
+        show(UiTheme.CINEMA)
+        press(Key.DirectionUp)
+        focused().assert(inMenu())
+    }
+
+    @Test
+    fun `Cinéma, la dernière rangée monte elle aussi en haut de la zone`() {
+        show(UiTheme.CINEMA)
+        val top = topOf("row-resume")
+        // Reprendre, En ce moment, Ajouts récents : trois rangées garnies dans cet accueil
+        press(Key.DirectionDown, times = 2)
+        focused().assert(hasAnyAncestor(hasTestTag("row-recent")))
+        assertTrue("la dernière rangée doit monter en haut de la zone", abs(topOf("row-recent") - top) <= 2f)
+        // Bas sur la dernière rangée : le focus ne se perd pas
+        press(Key.DirectionDown)
+        focused().assert(hasAnyAncestor(hasTestTag("row-recent")))
+    }
+}

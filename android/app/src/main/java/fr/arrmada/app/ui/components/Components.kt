@@ -174,6 +174,7 @@ fun LandscapeCard(
     progress: Float? = null,
     onFocus: () -> Unit = {},
     onLongClick: (() -> Unit)? = null, // appui long (OK maintenu) : menu du titre
+    tag: String? = null, // étiquette en haut à gauche (« Hier », « 3 vus sur 8 »…)
 ) {
     var tint by remember(imageUrl) { mutableStateOf(PosterGlow.cached(imageUrl)) }
     Column(modifier.width(width)) {
@@ -201,6 +202,7 @@ fun LandscapeCard(
                     .fillMaxSize()
                     .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xE6050810)))
             )
+            if (tag != null) CardTag(tag, Modifier.align(Alignment.TopStart).padding(6.dp))
             Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank()) {
@@ -565,6 +567,7 @@ fun FocusPanel(
     container: Color = ArrColors.CardDeep.copy(alpha = 0.92f),
     scale: Float = 1.03f,
     onLongClick: (() -> Unit)? = null,
+    focusedContainer: Color = ArrColors.Card, // tuile teintée : elle garde sa couleur au focus
     content: @Composable BoxScope.() -> Unit,
 ) {
     Surface(
@@ -581,7 +584,7 @@ fun FocusPanel(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = container,
             contentColor = ArrColors.Text,
-            focusedContainerColor = ArrColors.Card,
+            focusedContainerColor = focusedContainer,
             focusedContentColor = ArrColors.Text,
         ),
         content = content,
