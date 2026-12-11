@@ -242,6 +242,14 @@ class ScreenshotTest {
     }
 
     @Test
+    fun accueilMosaique() {
+        // Thème Mosaïque : bonjour, grande tuile « Reprendre », tuiles « Ce soir » et « Téléchargements », affiches dessous
+        captureRoboImage(shot("45-accueil-mosaique")) {
+            ArrMadaTheme(UiTheme.MOSAIC) { HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas), now = evening) }
+        }
+    }
+
+    @Test
     fun accueilCinemaTitreLong() {
         // Titre très long : deux lignes au plus dans le héros, rien ne déborde sur les rangées
         val long = "Le Seigneur des anneaux : La Communauté de l’anneau"

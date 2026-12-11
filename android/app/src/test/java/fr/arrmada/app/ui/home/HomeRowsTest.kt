@@ -120,4 +120,39 @@ class HomeRowsTest {
         assertEquals("Ce soir", empty.title)
         assertEquals("Rien ne tient avant 23:00", empty.overview)
     }
+
+    // ── Grande tuile du thème Mosaïque ──
+
+    private fun model(state: HomeState, vararg shown: Row) = HomeModel.of(state, same, HomeActions(rows = shown.toList()), now, hours = true)
+
+    @Test
+    fun `grande tuile, le premier titre à reprendre`() {
+        val state = HomeState(loading = false, resume = listOf(dune), recent = listOf(movie(2, "Tenet")))
+        val result = model(state, Row.RESUME, Row.RECENT)
+        assertEquals("Dune", result.featured?.title)
+        assertEquals(Row.RESUME, result.featuredRow)
+        assertEquals("Reste 1 h 52 · fini vers 22:40", result.featured?.hero?.remaining)
+    }
+
+    @Test
+    fun `grande tuile, rien à reprendre, le dernier ajout`() {
+        val result = model(HomeState(loading = false, recent = listOf(movie(2, "Tenet"), movie(3, "Arrival"))), Row.RESUME, Row.RECENT)
+        assertEquals("Tenet", result.featured?.title)
+        assertEquals(Row.RECENT, result.featuredRow)
+    }
+
+    @Test
+    fun `grande tuile, médiathèque vide, il n'y en a pas`() {
+        val result = model(HomeState(loading = false), Row.RESUME, Row.RECENT)
+        assertNull(result.featured)
+        assertNull(result.featuredRow)
+    }
+
+    @Test
+    fun `grande tuile, elle ne dépend pas des rangées affichées`() {
+        // « Reprendre » masquée dans Réglages : la tuile du haut montre quand même le titre commencé
+        val result = model(HomeState(loading = false, resume = listOf(dune)))
+        assertTrue(result.rows.isEmpty())
+        assertEquals("Dune", result.featured?.title)
+    }
 }

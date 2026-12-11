@@ -185,7 +185,7 @@ class RemoteTest(private val theme: UiTheme) : RemoteHarness() {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL, UiTheme.CLASSIC).map { arrayOf<Any>(it) }
+        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL, UiTheme.MOSAIC, UiTheme.CLASSIC).map { arrayOf<Any>(it) }
     }
 
     /** Touche qui mène du premier titre à reprendre à la tuile « Ce soir », puis à « Téléchargements ». */
@@ -382,5 +382,42 @@ class RemoteThemeTest : RemoteHarness() {
         moveUntil(Key.DirectionDown, labelled("Ce soir"))
         press(Key.DirectionCenter)
         assertEquals(listOf("tonight"), went)
+    }
+
+    // ── Thème Mosaïque ──
+
+    @Test
+    fun `Mosaïque, Bas descend aux rangées sans répéter le titre de la grande tuile, Haut y revient`() {
+        show(UiTheme.MOSAIC)
+        val top = topOf("mosaic")
+        focused().assert(hasTestTag("tile-featured") and labelled("Dune"))
+        press(Key.DirectionDown)
+        // « Reprendre » ne montre que les autres titres commencés : « Dune » est déjà dans la grande tuile
+        focused().assert(labelled("Interstellar") and hasAnyAncestor(hasTestTag("row-resume")))
+        press(Key.DirectionUp)
+        focused().assert(hasTestTag("tile-featured"))
+        assertTrue("la zone des tuiles doit reprendre sa place", abs(topOf("mosaic") - top) <= 2f)
+    }
+
+    @Test
+    fun `Mosaïque, la tuile Téléchargements ne fait pas défiler la zone des tuiles`() {
+        show(UiTheme.MOSAIC)
+        val top = topOf("mosaic")
+        press(Key.DirectionRight)
+        press(Key.DirectionDown)
+        focused().assert(hasTestTag("tile-downloads"))
+        assertTrue("les tuiles du haut ne bougent pas", abs(topOf("mosaic") - top) <= 2f)
+        // Gauche : retour à la grande tuile
+        press(Key.DirectionLeft)
+        focused().assert(hasTestTag("tile-featured"))
+    }
+
+    @Test
+    fun `Mosaïque, rien à reprendre, OK sur la grande tuile ouvre la fiche du dernier ajout`() {
+        val opened = mutableListOf<String>()
+        show(UiTheme.MOSAIC, state = fullState().copy(resume = emptyList()), actions = HomeActions(go = { went += it }, open = { opened += it.title }))
+        focused().assert(hasTestTag("tile-featured") and labelled("Dune")) // premier des ajouts récents
+        press(Key.DirectionCenter)
+        assertEquals(listOf("Dune"), opened)
     }
 }

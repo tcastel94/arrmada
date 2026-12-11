@@ -200,12 +200,20 @@ fun ClockText(now: LocalDateTime, modifier: Modifier = Modifier) {
 
 // ── Barre du haut ──
 
-/** Avatar et nom du profil qui regarde : OK ramène à « Qui regarde ? ». */
+/**
+ * Avatar et nom du profil qui regarde : OK ramène à « Qui regarde ? ».
+ * [compact] : l'avatar seul, quand le nom est déjà écrit à côté (« Bonsoir
+ * Thomas » du thème Mosaïque).
+ */
 @Composable
-internal fun ViewerChip(viewer: FamilyProfile, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ViewerChip(viewer: FamilyProfile, onClick: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(34.dp).tapToClick(onClick),
+        modifier = modifier
+            .height(34.dp)
+            // Avatar seul : son nom n'est plus écrit, on le dit aux lecteurs d'écran
+            .then(if (compact) Modifier.semantics { contentDescription = "Profil ${viewer.name}, changer de profil" } else Modifier)
+            .tapToClick(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(17.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
         colors = ClickableSurfaceDefaults.colors(
@@ -216,12 +224,12 @@ internal fun ViewerChip(viewer: FamilyProfile, onClick: () -> Unit, modifier: Mo
         ),
     ) {
         Row(
-            Modifier.padding(start = 4.dp, end = 12.dp).fillMaxHeight(),
+            Modifier.padding(start = 4.dp, end = if (compact) 4.dp else 12.dp).fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ProfileAvatar(viewer, 26.dp)
-            Text(viewer.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (!compact) Text(viewer.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }
@@ -299,9 +307,11 @@ fun NowTiles(
             label = "Ce soir",
             headline = tonight.slot,
             line = tonight.line,
-            posters = tonight.picks.map { absolute(it.item?.posterUrl) to it.title },
+            // En colonne (tuiles étroites) : deux affiches au plus, le texte garde sa place
+            posters = tonight.picks.take(if (vertical) 2 else Int.MAX_VALUE).map { absolute(it.item?.posterUrl) to it.title },
             progress = null,
             tinted = tinted,
+            lines = if (vertical) 2 else 1,
             onClick = { actions.go("tonight") },
             onFocus = { onFocus(HomeModel.TONIGHT) },
             modifier = if (focus != null) share.startFocus(focus, true) else share,
@@ -315,6 +325,7 @@ fun NowTiles(
             posters = listOfNotNull(downloads.first?.let { absolute(it.posterUrl) to it.title }),
             progress = downloads.progress,
             tinted = tinted,
+            lines = if (vertical) 2 else 1,
             onClick = { actions.go("queue") },
             onFocus = { onFocus(HomeModel.DOWNLOADS) },
             modifier = share,
@@ -337,6 +348,7 @@ private fun NowTile(
     posters: List<Pair<String?, String>>, // adresse de l'affiche, titre
     progress: Float?,
     tinted: Boolean,
+    lines: Int, // lignes permises au texte du bas (2 dans une tuile étroite)
     onClick: () -> Unit,
     onFocus: () -> Unit,
     modifier: Modifier = Modifier,
@@ -373,7 +385,7 @@ private fun NowTile(
                         line,
                         style = MaterialTheme.typography.bodyMedium,
                         color = ArrColors.TextSecondary,
-                        maxLines = 1,
+                        maxLines = lines,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -417,10 +429,11 @@ private class RowSnap(private val head: Float) : BringIntoViewSpec {
 }
 
 /**
- * Les rangées d'un accueil « à rangée active » (Cinéma, Rail) : celle qui a
- * le focus se cale en haut de la zone, la suivante dépasse en bas. [head] :
- * distance entre le haut d'une rangée et le haut de ses cartes (la même pour
- * toutes les rangées du gabarit).
+ * Les rangées d'un accueil « à rangée active » : celle qui a le focus se
+ * cale en haut de la zone, la suivante dépasse en bas. [head] : distance
+ * entre le haut d'une rangée et le haut de ses cartes (la même pour toutes
+ * les rangées du gabarit). [header] : bloc placé avant les rangées et qui
+ * défile avec elles (les tuiles du thème Mosaïque).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -428,6 +441,7 @@ internal fun SnapRows(
     rows: List<HomeRow>,
     head: Dp,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
     row: @Composable (index: Int, row: HomeRow) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -440,6 +454,9 @@ internal fun SnapRows(
             contentPadding = PaddingValues(bottom = 120.dp),
             modifier = modifier.fillMaxSize(),
         ) {
+            if (header != null) {
+                item(key = "header") { CompositionLocalProvider(LocalBringIntoViewSpec provides horizontal) { header() } }
+            }
             itemsIndexed(rows, key = { _, item -> item.row.id }) { index, item ->
                 CompositionLocalProvider(LocalBringIntoViewSpec provides horizontal) { row(index, item) }
             }

@@ -77,100 +77,115 @@ class HomeRow(val row: HomeLayoutLogic.Row, val cards: List<HomeCard>)
  */
 fun homeRows(state: HomeState, absolute: (String?) -> String?, actions: HomeActions, now: LocalDateTime, hours: Boolean): List<HomeRow> =
     actions.rows.mapNotNull { row ->
-        val kicker = row.label
-        val cards = when (row) {
-            HomeLayoutLogic.Row.NOW -> return@mapNotNull HomeRow(row, emptyList())
-            HomeLayoutLogic.Row.RESUME -> state.resume.map { entry ->
-                val left = entry.state.total - entry.state.position
-                HomeCard(
-                    key = entry.state.mediaType + entry.state.id + entry.state.season + entry.state.episode,
-                    title = entry.title,
-                    // Film : ce qu'il reste à voir (l'endroit où reprendre est déjà dit par la barre)
-                    subtitle = if (hours && !entry.isEpisode && entry.state.total > 0 && left > 0) "Reste " + TonightLogic.duration(left) else entry.subtitle,
-                    poster = absolute(entry.item?.posterUrl),
-                    landscape = absolute(entry.item?.fanartUrl),
-                    progress = entry.progress,
-                    tag = null,
-                    hero = heroOf(entry, absolute, kicker, now, hours),
-                    onClick = { actions.resume(entry) },
-                    onLongClick = { actions.menu(MediaMenuLogic.of(entry)) },
-                )
-            }
-            HomeLayoutLogic.Row.SAGAS -> state.sagas.map { saga ->
-                // Affiche du prochain film à voir, « 3 vus sur 8 » en étiquette
-                HomeCard(
-                    key = "s" + saga.id,
-                    title = saga.title,
-                    subtitle = SagaRules.seenLine(saga),
-                    poster = saga.next?.poster ?: saga.poster,
-                    landscape = saga.fanart,
-                    progress = SagaRules.progress(saga.copy(available = saga.seen)),
-                    tag = SagaRules.seenLine(saga),
-                    hero = heroOf(saga, kicker),
-                    onClick = { actions.openSaga(saga.id) },
-                    onLongClick = null,
-                )
-            }
-            HomeLayoutLogic.Row.WATCHLIST -> state.watchlist.map { item ->
-                HomeCard(
-                    key = "w" + item.key,
-                    title = item.title,
-                    subtitle = WatchlistLogic.note(item),
-                    poster = absolute(item.posterUrl),
-                    landscape = absolute(item.fanartUrl),
-                    progress = null,
-                    tag = null,
-                    hero = heroOf(item, absolute, kicker),
-                    onClick = { actions.openWatchlist(item) },
-                    onLongClick = { actions.menu(MediaMenuLogic.of(item)) },
-                )
-            }
-            HomeLayoutLogic.Row.RECENT -> state.recent.map { item ->
-                HomeCard(
-                    key = item.type + item.externalId,
-                    title = item.title,
-                    subtitle = listOfNotNull(item.year?.toString(), item.runtime?.takeIf { item.isMovie }?.let { runtime(it, hours) }).joinToString(" · ").ifBlank { null },
-                    poster = absolute(item.posterUrl),
-                    landscape = absolute(item.fanartUrl),
-                    progress = null,
-                    tag = CardTagLogic.added(item.added, now.toLocalDate()), // « Hier », « Il y a 3 j »
-                    hero = heroOf(item, absolute, kicker, hours),
-                    onClick = { actions.open(item) },
-                    onLongClick = { actions.menu(MediaMenuLogic.of(item)) },
-                    onFocus = { actions.prefetch(item) },
-                )
-            }
-            HomeLayoutLogic.Row.FOR_YOU -> state.forYou.map { item ->
-                HomeCard(
-                    key = "t" + item.tmdbId,
-                    title = item.title,
-                    subtitle = item.year,
-                    poster = item.posterUrl,
-                    landscape = item.backdropUrl,
-                    progress = null,
-                    tag = null,
-                    hero = heroOf(item).copy(kicker = kicker),
-                    onClick = { actions.request(item) },
-                    onLongClick = null,
-                )
-            }
-            HomeLayoutLogic.Row.UPCOMING -> state.upcoming.map { entry ->
-                HomeCard(
-                    key = entry.id,
-                    title = entry.title,
-                    subtitle = releaseDate(entry) ?: entry.label.ifBlank { null },
-                    poster = absolute(entry.posterUrl),
-                    landscape = null, // le calendrier n'a que des affiches
-                    progress = null,
-                    tag = null,
-                    hero = heroOf(entry, absolute, kicker),
-                    onClick = { entry.movieId?.let(actions.openMovieId) ?: entry.seriesId?.let(actions.openSeriesId) },
-                    onLongClick = null,
-                )
-            }
-        }
-        if (cards.isEmpty()) null else HomeRow(row, cards)
+        if (row == HomeLayoutLogic.Row.NOW) return@mapNotNull HomeRow(row, emptyList())
+        cardsOf(row, state, absolute, actions, now, hours).takeIf { it.isNotEmpty() }?.let { HomeRow(row, it) }
     }
+
+/**
+ * Cartes d'une rangée, qu'elle soit affichée ou masquée dans Réglages (la
+ * grande tuile du thème Mosaïque s'en sert sans passer par les rangées).
+ */
+private fun cardsOf(
+    row: HomeLayoutLogic.Row,
+    state: HomeState,
+    absolute: (String?) -> String?,
+    actions: HomeActions,
+    now: LocalDateTime,
+    hours: Boolean,
+): List<HomeCard> {
+    val kicker = row.label
+    return when (row) {
+        HomeLayoutLogic.Row.NOW -> emptyList() // ses deux tuiles ne sont pas des cartes
+        HomeLayoutLogic.Row.RESUME -> state.resume.map { entry ->
+            val left = entry.state.total - entry.state.position
+            HomeCard(
+                key = entry.state.mediaType + entry.state.id + entry.state.season + entry.state.episode,
+                title = entry.title,
+                // Film : ce qu'il reste à voir (l'endroit où reprendre est déjà dit par la barre)
+                subtitle = if (hours && !entry.isEpisode && entry.state.total > 0 && left > 0) "Reste " + TonightLogic.duration(left) else entry.subtitle,
+                poster = absolute(entry.item?.posterUrl),
+                landscape = absolute(entry.item?.fanartUrl),
+                progress = entry.progress,
+                tag = null,
+                hero = heroOf(entry, absolute, kicker, now, hours),
+                onClick = { actions.resume(entry) },
+                onLongClick = { actions.menu(MediaMenuLogic.of(entry)) },
+            )
+        }
+        HomeLayoutLogic.Row.SAGAS -> state.sagas.map { saga ->
+            // Affiche du prochain film à voir, « 3 vus sur 8 » en étiquette
+            HomeCard(
+                key = "s" + saga.id,
+                title = saga.title,
+                subtitle = SagaRules.seenLine(saga),
+                poster = saga.next?.poster ?: saga.poster,
+                landscape = saga.fanart,
+                progress = SagaRules.progress(saga.copy(available = saga.seen)),
+                tag = SagaRules.seenLine(saga),
+                hero = heroOf(saga, kicker),
+                onClick = { actions.openSaga(saga.id) },
+                onLongClick = null,
+            )
+        }
+        HomeLayoutLogic.Row.WATCHLIST -> state.watchlist.map { item ->
+            HomeCard(
+                key = "w" + item.key,
+                title = item.title,
+                subtitle = WatchlistLogic.note(item),
+                poster = absolute(item.posterUrl),
+                landscape = absolute(item.fanartUrl),
+                progress = null,
+                tag = null,
+                hero = heroOf(item, absolute, kicker),
+                onClick = { actions.openWatchlist(item) },
+                onLongClick = { actions.menu(MediaMenuLogic.of(item)) },
+            )
+        }
+        HomeLayoutLogic.Row.RECENT -> state.recent.map { item ->
+            HomeCard(
+                key = item.type + item.externalId,
+                title = item.title,
+                subtitle = listOfNotNull(item.year?.toString(), item.runtime?.takeIf { item.isMovie }?.let { runtime(it, hours) }).joinToString(" · ").ifBlank { null },
+                poster = absolute(item.posterUrl),
+                landscape = absolute(item.fanartUrl),
+                progress = null,
+                tag = CardTagLogic.added(item.added, now.toLocalDate()), // « Hier », « Il y a 3 j »
+                hero = heroOf(item, absolute, kicker, hours),
+                onClick = { actions.open(item) },
+                onLongClick = { actions.menu(MediaMenuLogic.of(item)) },
+                onFocus = { actions.prefetch(item) },
+            )
+        }
+        HomeLayoutLogic.Row.FOR_YOU -> state.forYou.map { item ->
+            HomeCard(
+                key = "t" + item.tmdbId,
+                title = item.title,
+                subtitle = item.year,
+                poster = item.posterUrl,
+                landscape = item.backdropUrl,
+                progress = null,
+                tag = null,
+                hero = heroOf(item).copy(kicker = kicker),
+                onClick = { actions.request(item) },
+                onLongClick = null,
+            )
+        }
+        HomeLayoutLogic.Row.UPCOMING -> state.upcoming.map { entry ->
+            HomeCard(
+                key = entry.id,
+                title = entry.title,
+                subtitle = releaseDate(entry) ?: entry.label.ifBlank { null },
+                poster = absolute(entry.posterUrl),
+                landscape = null, // le calendrier n'a que des affiches
+                progress = null,
+                tag = null,
+                hero = heroOf(entry, absolute, kicker),
+                onClick = { entry.movieId?.let(actions.openMovieId) ?: entry.seriesId?.let(actions.openSeriesId) },
+                onLongClick = null,
+            )
+        }
+    }
+}
 
 // ── Héros de chaque sorte de carte ──
 
@@ -324,6 +339,14 @@ class HomeModel(
     val tonight: HomeTilesLogic.Tonight,
     val downloads: HomeTilesLogic.Downloads,
     absolute: (String?) -> String?,
+    /**
+     * Grande tuile du thème Mosaïque : le premier titre à reprendre, sinon
+     * le dernier ajout ; null si la médiathèque est vide. Elle ne dépend pas
+     * des rangées affichées. [featuredRow] : la rangée d'où vient ce titre
+     * (le gabarit ne le répète pas dans cette rangée).
+     */
+    val featured: HomeCard? = null,
+    val featuredRow: HomeLayoutLogic.Row? = null,
 ) {
     val tonightHero: Hero = heroOf(tonight, absolute)
     val downloadsHero: Hero = heroOf(downloads, absolute)
@@ -346,11 +369,18 @@ class HomeModel(
 
         fun cardKey(row: HomeRow, card: HomeCard): String = row.row.id + "/" + card.key
 
-        fun of(state: HomeState, absolute: (String?) -> String?, actions: HomeActions, now: LocalDateTime, hours: Boolean) = HomeModel(
-            rows = homeRows(state, absolute, actions, now, hours),
-            tonight = HomeTilesLogic.tonight(state.tonight, now),
-            downloads = HomeTilesLogic.downloads(state.queue, now),
-            absolute = absolute,
-        )
+        fun of(state: HomeState, absolute: (String?) -> String?, actions: HomeActions, now: LocalDateTime, hours: Boolean): HomeModel {
+            // Grande tuile : première rangée, dans cet ordre, qui a un titre à montrer
+            val source = listOf(HomeLayoutLogic.Row.RESUME, HomeLayoutLogic.Row.RECENT)
+                .firstNotNullOfOrNull { row -> cardsOf(row, state, absolute, actions, now, hours).firstOrNull()?.let { row to it } }
+            return HomeModel(
+                rows = homeRows(state, absolute, actions, now, hours),
+                tonight = HomeTilesLogic.tonight(state.tonight, now),
+                downloads = HomeTilesLogic.downloads(state.queue, now),
+                absolute = absolute,
+                featured = source?.second,
+                featuredRow = source?.first,
+            )
+        }
     }
 }

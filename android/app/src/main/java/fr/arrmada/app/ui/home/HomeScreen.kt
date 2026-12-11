@@ -243,7 +243,8 @@ fun HomeContent(state: HomeState, absolute: (String?) -> String?, onRetry: () ->
         when (theme) {
             UiTheme.CLASSIC -> HomeClassic(model, state, absolute, actions)
             UiTheme.RAIL -> HomeRail(model, state, absolute, actions, clock)
-            UiTheme.CINEMA, UiTheme.MOSAIC -> HomeCinema(model, state, absolute, actions, clock)
+            UiTheme.MOSAIC -> HomeMosaic(model, state, absolute, actions, clock)
+            UiTheme.CINEMA -> HomeCinema(model, state, absolute, actions, clock)
         }
     }
 }
