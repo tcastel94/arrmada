@@ -7,6 +7,8 @@ import fr.arrmada.app.screen.ScreenActivity
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.arrmada.app.ui.components.LocalScreen
 import fr.arrmada.app.ui.components.rememberScreenLayout
 import androidx.activity.ComponentActivity
@@ -46,9 +48,11 @@ class MainActivity : ComponentActivity() {
         // Rangées de l'accueil Android TV : passe toutes les 30 minutes
         HomeRowsWorker.schedule(this)
         setContent {
+            // Thème choisi dans Réglages : observé ici, un changement redessine tout
+            val theme by app.prefs.uiTheme.collectAsStateWithLifecycle()
             // TV, tablette ou téléphone : transmis à tous les écrans
             CompositionLocalProvider(LocalScreen provides rememberScreenLayout()) {
-                ArrMadaTheme { ArrMadaNavigation(app, searchRequests, intro, links) }
+                ArrMadaTheme(theme) { ArrMadaNavigation(app, searchRequests, intro, links) }
             }
         }
     }

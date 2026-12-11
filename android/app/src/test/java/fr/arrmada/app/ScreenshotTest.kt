@@ -677,7 +677,7 @@ class ScreenshotTest {
     /** Écran [layout] + thème, comme MainActivity le fournit à l'appli. */
     @androidx.compose.runtime.Composable
     private fun OnScreen(layout: ScreenLayout, content: @androidx.compose.runtime.Composable () -> Unit) {
-        CompositionLocalProvider(LocalScreen provides layout) { ArrMadaTheme(content) }
+        CompositionLocalProvider(LocalScreen provides layout) { ArrMadaTheme(content = content) }
     }
 
     @Test
