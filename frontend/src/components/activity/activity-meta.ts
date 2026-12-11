@@ -124,6 +124,11 @@ const ACTION_LABELS: Record<string, string> = {
     sub_sync: "Sous-titre synchronisé",
     kodi_play: "Lecture sur Kodi",
     cast_play: "Lecture sur Chromecast",
+    // Journal du lecteur de l'appli TV (POST /api/tv/player-log)
+    player_error: "Accroc de lecture, reprise tentée",
+    player_recovered: "Lecture repartie",
+    player_gave_up: "Lecture interrompue",
+    player_summary: "Fin de lecture avec accrocs",
     search: "Recherche lancée",
     delete: "Supprimé",
     add: "Ajouté",

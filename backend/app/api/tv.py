@@ -8,7 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.services import appletv, jellyfin, library_hints, tv_playback, watch_summary
+from app.services import (
+    appletv,
+    jellyfin,
+    library_hints,
+    player_journal,
+    tv_playback,
+    watch_summary,
+)
 from app.services import cast as cast_service
 from app.utils.event_bus import event_bus
 
@@ -55,6 +62,19 @@ async def play_episode(
 ) -> dict:
     """Épisode à lancer : comme un film, plus les marqueurs intro / récap / générique."""
     return await tv_playback.episode(db, tvdb_id, season, episode, user.get("profile_id"))
+
+
+@router.post("/player-log")
+async def player_log(data: dict, user: dict = Depends(get_current_user)) -> dict:
+    """Journal de lecture de l'appli Android : erreur, reprise ou fin d'un titre.
+
+    Rangé dans data/player-logs/ (dossier visible sur l'hôte) ; les erreurs et
+    les reprises vont aussi au Journal d'activité (player_journal).
+    """
+    report = player_journal.clean(data)
+    device = user.get("device_name") or user.get("sub") or "appli"
+    saved = await player_journal.record(str(device), report)
+    return {"ok": True, "file": saved["name"]}
 
 
 @router.get("/track-preference/{scope}")
