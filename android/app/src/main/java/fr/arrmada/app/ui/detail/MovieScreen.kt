@@ -55,6 +55,7 @@ import androidx.tv.material3.Text
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import coil.compose.AsyncImage
+import fr.arrmada.app.ArrMadaApplication
 import fr.arrmada.app.data.Api
 import fr.arrmada.app.data.CaseLogic
 import fr.arrmada.app.data.FileInfo
@@ -197,6 +198,9 @@ fun MovieScreen(
 private fun TrailerVideo(url: String, http: OkHttpClient, onEnded: () -> Unit) {
     val context = LocalContext.current
     var shown by remember { mutableStateOf(false) }
+    // Sas des lecteurs (PlayerGate) : le film lancé depuis cette fiche attend
+    // que la bande-annonce ait rendu le décodeur vidéo de l'appareil
+    val gate = remember { (context.applicationContext as? ArrMadaApplication)?.playerGate }
     val player = remember {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
@@ -207,6 +211,7 @@ private fun TrailerVideo(url: String, http: OkHttpClient, onEnded: () -> Unit) {
                 prepare()
                 playWhenReady = true
             }
+            .also { gate?.opened() }
     }
     val finish by rememberUpdatedState(onEnded)
     DisposableEffect(player) {
@@ -222,6 +227,7 @@ private fun TrailerVideo(url: String, http: OkHttpClient, onEnded: () -> Unit) {
         onDispose {
             player.removeListener(listener)
             player.release()
+            gate?.closed()
         }
     }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "trailer")

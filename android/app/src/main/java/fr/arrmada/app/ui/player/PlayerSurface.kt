@@ -80,6 +80,7 @@ internal fun PlayerSurface(
     upNext: UpNext?,
     app: ArrMadaApplication,
     presetDone: CompletableDeferred<Unit>,
+    journal: PlaybackJournal, // journal de lecture du titre, envoyé au serveur
     onExit: () -> Unit,
     onPlayNext: (PlayRequest) -> Unit,
 ) {
@@ -126,11 +127,26 @@ internal fun PlayerSurface(
     }
 
     // ── Création du lecteur (une fois) ──
-    val player = remember { createPlayer(context, app) } // PlayerSetup.kt
+    // Secours « son décodé par l'appli » : interrupteur partagé avec le lecteur (PlayerSetup.kt)
+    val audioSwitch = remember { AudioDecoderSwitch() }
+    val player = remember {
+        createPlayer(context, app, audioSwitch).also {
+            // Journal de lecture : abonné aux événements du lecteur, dès sa création
+            journal.title = info.title.orEmpty()
+            journal.noteDevice(context)
+            it.addAnalyticsListener(journal)
+            // Lecteur déclaré au sas : le suivant attendra qu'il soit libéré (PlayerGate)
+            app.playerGate.opened()
+        }
+    }
+    // Titre du rapport : la fiche peut arriver après le début de la lecture
+    LaunchedEffect(meta, info) {
+        journal.title = listOfNotNull(meta?.title ?: info.title, meta?.subtitle).joinToString(" · ")
+    }
 
     var showMenu by remember { mutableStateOf(false) }
     // Ampli de la pièce et son conseillé (enceintes × piste en cours) : RoomSound.kt
-    val roomSound = remember { RoomSound(app, repository, context, uiScope, touch) }
+    val roomSound = remember { RoomSound(app, repository, context, uiScope, touch, request.chained, journal) }
     // Ampli relu à l'ouverture du menu pause (onglet « Ampli ») et après chaque commande
     LaunchedEffect(showMenu, roomSound.ampRead) {
         if (!showMenu && roomSound.ampRead == 0) return@LaunchedEffect
@@ -157,6 +173,7 @@ internal fun PlayerSurface(
         StreamSwitcher(
             info, request, player, app, repository, uiScope, context, subtitles, trackChooser, lateSubtitles,
             startQuality, reducedQuality, initialSource, initialHlsAudio, sdrAtStart, screenDolbyVision,
+            audioSwitch, journal,
         )
     }
     // Flux converti : les pistes du serveur pour le panneau Audio et la tablette
@@ -170,6 +187,8 @@ internal fun PlayerSurface(
     // (sinon il « clique » sur « Reprendre », qui a le focus, et relance aussitôt)
     var swallowOkUp by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) } // fin enregistrée (vu)
+    // On quitte le titre : le lecteur est arrêté, ses derniers signaux ne comptent plus
+    var leaving by remember { mutableStateOf(false) }
     // Trakt (ADR-022) : notes à proposer en fin de lecture (vide : profil sans compte Trakt)
     var traktSteps by remember { mutableStateOf<List<TraktStep>>(emptyList()) }
     var rating by remember { mutableStateOf<RatingSession?>(null) }
@@ -229,12 +248,22 @@ internal fun PlayerSurface(
     fun leave(after: () -> Unit) {
         if (rating != null) return // carte déjà ouverte : elle enchaînera elle-même
         saveProgress() // « vu » si l'on a dépassé 90 %
+        // Le lecteur est arrêté AVANT de changer d'écran : il rend tout de suite
+        // décodeur et sortie son, sans attendre la fin du fondu entre écrans.
+        // Avant, il continuait à jouer pendant que l'écran suivant se préparait,
+        // et le lecteur de l'épisode suivant pouvait trouver l'appareil occupé.
+        val close: () -> Unit = {
+            leaving = true
+            journal.note("on quitte le titre : lecteur arrêté", player.currentPosition)
+            player.stop()
+            after()
+        }
         if (finished && traktSteps.isNotEmpty()) {
             player.pause()
             showMenu = false // depuis « Quitter » du menu pause : la carte prend toute la place
-            rating = RatingSession(traktSteps, 0, after)
+            rating = RatingSession(traktSteps, 0, close)
         } else {
-            after()
+            close()
         }
     }
 
@@ -324,6 +353,7 @@ internal fun PlayerSurface(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onTracksChanged(newTracks: Tracks) {
+                if (leaving) return // lecteur arrêté pour quitter : ses pistes vides ne veulent rien dire
                 tracks = newTracks
                 // Langues d'office, choix rangé, sous-titres attendus : StreamSwitcher.onTracksChanged
                 streams.onTracksChanged(newTracks, currentMeta?.originalLanguage, currentPreference)
@@ -331,11 +361,15 @@ internal fun PlayerSurface(
                 if (scrobbleStarted) sendScrobble("progress", false)
                 // Image absente ou Dolby Vision profil 5 sur cet écran : filets de sécurité
                 streams.checkVideo(newTracks)
+                // Secours « son décodé par l'appli » : la piste audio est-elle bien lue ?
+                streams.checkAudio(newTracks)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (leaving) return
                 if (state == Player.STATE_READY && player.duration > 0) duration = player.duration
-                if (state == Player.STATE_READY) streams.readyOnce = true
+                // Image prête : le titre a démarré, ou une reprise après erreur a réussi
+                if (state == Player.STATE_READY) streams.onReady()
                 // Attente de chargement en pleine lecture : le réseau suit-il le fichier ?
                 if (state == Player.STATE_BUFFERING) streams.onBuffering()
                 // Première image prête : la séance commence (une seule fois, même
@@ -359,8 +393,11 @@ internal fun PlayerSurface(
                 if (scrobbleStarted) sendScrobble(if (playWhenReady) "resume" else "pause", false)
             }
 
-            // Reprise automatique (son par FFmpeg, image réencodée, remux) ou message : StreamSwitcher
-            override fun onPlayerError(e: PlaybackException) = streams.onPlayerError(e)
+            // Reprise automatique (relance au même endroit, son par FFmpeg, image
+            // réencodée, remux) ou message : StreamSwitcher
+            override fun onPlayerError(e: PlaybackException) {
+                if (!leaving) streams.onPlayerError(e)
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -369,7 +406,17 @@ internal fun PlayerSurface(
             streams.lateLoad?.cancel()
             lateSubtitles.clear() // attente interrompue, fichiers de sous-titres effacés
             player.removeListener(listener)
+            // Journal de lecture : rapport de fin envoyé au serveur (rangé dans le
+            // Journal d'activité seulement s'il y a eu un accroc)
+            val accrocs = journal.incidents
+            journal.report(
+                "summary",
+                if (accrocs == 0) "Lecture sans accroc" else "Lecture avec $accrocs accroc(s)",
+                player.currentPosition,
+            )
+            player.removeAnalyticsListener(journal)
             player.release()
+            app.playerGate.closed() // le lecteur suivant peut être créé (après le délai de grâce)
             // Remux : Jellyfin arrête la conversion (sinon elle tourne à vide)
             if (streams.remuxed) app.appScope.launch { runCatching { repository.stopRemux(info.itemId) } }
         }

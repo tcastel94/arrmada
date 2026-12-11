@@ -48,6 +48,10 @@ import kotlinx.coroutines.launch
  *  - dans le menu pause, Retour quitte la lecture (position enregistrée).
  *
  * [onPlayNext] remplace l'écran par celui de l'épisode suivant.
+ *
+ * Enchaînement d'un épisode ([PlayRequest.chained]) : comme Kodi avec sa
+ * liste de lecture, on ne retouche pas à l'ampli (déjà réglé au lancement)
+ * et le lecteur n'est créé qu'une fois le précédent libéré (PlayerGate).
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -61,6 +65,8 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
     // Dernier choix de pistes du profil pour ce titre (VF, sous-titres coupés…)
     var trackPreference by remember { mutableStateOf<TrackPreference?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Journal de lecture de ce titre, envoyé au serveur (PlaybackJournal)
+    val journal = remember(request) { PlaybackJournal(app, request.kind) }
     // « Précédemment dans… » : décidé en parallèle du chargement (2,5 s au plus)
     var recap by remember(request) { mutableStateOf<Recap?>(null) }
     var recapChecked by remember(request) {
@@ -146,6 +152,13 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
                 metaJob.join()
                 preferenceJob.join()
             }
+            // Un seul lecteur à la fois : celui du titre d'avant (ou d'une
+            // bande-annonce) doit avoir rendu décodeur et sortie son
+            val waited = app.playerGate.awaitFree()
+            journal.note(
+                (if (request.chained) "lancement : enchaîné après un autre titre" else "lancement : à la main") +
+                    ", attente du lecteur précédent : $waited ms",
+            )
             info = play
         } catch (e: Exception) {
             error = e.message ?: "Serveur injoignable"
@@ -161,16 +174,28 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
 
     // Préréglage de l'ampli de la pièce (comme l'add-on), sans attendre
     // Fin du préréglage (ou échec) : le décodage auto attend ce signal pour
-    // ne pas être écrasé par le programme du préréglage
+    // ne pas être écrasé par le programme du préréglage.
+    // Seulement au lancement à la main, comme Kodi : à l'épisode enchaîné,
+    // l'ampli est déjà réglé. Le refaire remettait le volume du préréglage
+    // (écrasant celui choisi à la télécommande) et renvoyait entrée, programme
+    // et réglages à l'ampli pile au moment où le nouveau lecteur ouvrait le son.
     val presetDone = remember(request) { CompletableDeferred<Unit>() }
     val touch = LocalScreen.current.isTouch
     LaunchedEffect(request) {
         app.appScope.launch {
             try {
-                // Téléphone / tablette : jamais l'ampli de la pièce (on regarde au casque, ailleurs…)
-                if (!touch) runCatching {
-                    val device = repository.me()
-                    repository.applyAmpPreset(device, if (request.kind == "movie") "movie" else "series", null, null)
+                val mediaType = if (request.kind == "movie") "movie" else "series"
+                when {
+                    // Téléphone / tablette : jamais l'ampli de la pièce (on regarde au casque, ailleurs…)
+                    touch -> Unit
+                    request.chained -> journal.note("ampli : titre enchaîné, préréglage non renvoyé")
+                    else -> runCatching {
+                        val device = repository.me()
+                        repository.applyAmpPreset(device, mediaType, null, null)
+                        device.hasAmp
+                    }.onSuccess { hasAmp ->
+                        journal.note(if (hasAmp) "ampli : préréglage « $mediaType » envoyé" else "ampli : aucun dans cette pièce")
+                    }.onFailure { journal.note("ampli : préréglage en échec (${it.message.orEmpty()})") }
                 }
             } finally {
                 presetDone.complete(Unit)
@@ -182,7 +207,7 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
     val seriesUpNext = series?.let { s ->
         SeriesLogic.following(s, request.season, request.episode)?.let { ep ->
             UpNext(
-                request = request.copy(season = ep.seasonNumber, episode = ep.episodeNumber, startSeconds = 0),
+                request = request.copy(season = ep.seasonNumber, episode = ep.episodeNumber, startSeconds = 0, chained = true),
                 code = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber),
                 title = ep.title ?: "Épisode ${ep.episodeNumber}",
                 image = s.images.fanart ?: s.images.landscape,
@@ -196,7 +221,7 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
         val nextId = next?.movieId
         if (saga != null && next != null && nextId != null) {
             UpNext(
-                request = PlayRequest("movie", next.tmdbId, radarrId = nextId.toString()),
+                request = PlayRequest("movie", next.tmdbId, radarrId = nextId.toString(), chained = true),
                 code = SagaRules.upNextCode(saga, next),
                 title = next.title,
                 image = saga.fanart ?: next.poster,
@@ -209,7 +234,9 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
     val upNext = seriesUpNext ?: sagaUpNext ?: local?.let { d ->
         LocalSeriesLogic.next(d, request.file.orEmpty())?.let { ep ->
             UpNext(
-                request = request.copy(file = ep.token, season = ep.seasonNumber, episode = ep.episodeNumber, startSeconds = 0),
+                request = request.copy(
+                    file = ep.token, season = ep.seasonNumber, episode = ep.episodeNumber, startSeconds = 0, chained = true,
+                ),
                 code = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber),
                 title = ep.title,
                 image = ep.image ?: d.fanartUrl,
@@ -232,11 +259,16 @@ fun PlayerScreen(request: PlayRequest, app: ArrMadaApplication, onExit: () -> Un
             onStart = { recap = null },
             // Revoir l'épisode d'avant : il remplace celui-ci (Retour ramène à l'écran Série)
             onReplayPrevious = if (shownRecap.previous.hasFile) ({
-                onPlayNext(request.copy(season = shownRecap.previous.seasonNumber, episode = shownRecap.previous.episodeNumber, startSeconds = 0))
+                // L'ampli vient d'être réglé pour cet écran : pas une seconde fois
+                onPlayNext(
+                    request.copy(
+                        season = shownRecap.previous.seasonNumber, episode = shownRecap.previous.episodeNumber, startSeconds = 0, chained = true,
+                    ),
+                )
             }) else null,
             onExit = onExit,
         )
         return
     }
-    PlayerSurface(request, play!!, meta, trackPreference, upNext, app, presetDone, onExit, onPlayNext)
+    PlayerSurface(request, play!!, meta, trackPreference, upNext, app, presetDone, journal, onExit, onPlayNext)
 }

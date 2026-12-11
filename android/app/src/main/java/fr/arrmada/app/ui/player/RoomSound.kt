@@ -29,15 +29,22 @@ import kotlinx.serialization.json.JsonPrimitive
  * lectures ([readAmp], [readRoom], [autoProgram]) au bon moment et lui
  * transmet les commandes du menu pause ([ampCommand]).
  *
+ * Titre enchaîné après un autre ([chained] : épisode suivant) : l'ampli
+ * garde le programme posé pour le titre d'avant tant que le son conseillé
+ * n'a pas changé. Avant, il était renvoyé à l'ampli à chaque épisode, ce qui
+ * écrasait aussi un réglage fait à la main entre-temps.
+ *
  * Une instance par lecture (créée avec `remember` dans PlayerSurface).
  */
 @Stable
 internal class RoomSound(
-    app: ArrMadaApplication,
+    private val app: ArrMadaApplication,
     private val repository: Repository,
     private val context: Context,
     private val uiScope: CoroutineScope,
     private val touch: Boolean,
+    chained: Boolean,
+    private val journal: PlaybackJournal,
 ) {
     // Ampli de la pièce (onglet « Ampli » du menu pause) : relu à l'ouverture du menu
     var amp by mutableStateOf<AmpDevice?>(null)
@@ -48,7 +55,8 @@ internal class RoomSound(
     var layout by mutableStateOf<SoundAdvisor.Layout?>(null)
     var room by mutableStateOf("")
     var autoSound by mutableStateOf(app.prefs.autoSound)
-    var appliedProgram by mutableStateOf<String?>(null)
+    // Programme déjà posé par le décodage auto : celui du titre d'avant si on enchaîne
+    var appliedProgram by mutableStateOf<String?>(if (chained) app.lastAutoProgram else null)
 
     /** Relit l'état de l'ampli de la pièce (aucun ampli : null). */
     suspend fun readAmp() {
@@ -97,6 +105,8 @@ internal class RoomSound(
         runCatching { repository.ampControl("sound_program", JsonPrimitive(program)) }.onSuccess {
             if (it.ok) {
                 appliedProgram = program
+                app.lastAutoProgram = program
+                journal.note("ampli : programme sonore « $program » (décodage auto)")
                 Toast.makeText(context, "Son : ${advice.headline}", Toast.LENGTH_SHORT).show()
             }
         }

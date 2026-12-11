@@ -267,6 +267,15 @@ class Repository(private val api: Api) {
         api.post<kotlinx.serialization.json.JsonObject, Scrobble>("/api/kodi/scrobble", payload)
     }
 
+    /**
+     * Journal de lecture (PlaybackJournal) : ce que le lecteur a fait, pour
+     * comprendre une panne de son ou d'image depuis le serveur. Un serveur
+     * plus ancien répond 403 / 404 : l'appelant l'ignore.
+     */
+    suspend fun playerLog(report: PlayerReport) {
+        api.post<kotlinx.serialization.json.JsonObject, PlayerReport>("/api/tv/player-log", report)
+    }
+
     /** Menu pause : Bazarr recale le sous-titre sur le son (ffsubsync), 45 s au plus. */
     suspend fun syncSubtitles(itemId: String, request: SubtitleRequest): SubtitleResult =
         api.post("/api/tv/subtitles/$itemId/sync", request, slow = true)

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Lecteur de l'appli TV : son coupé, épisode suivant, « format non reconnu » (APK 2.14.0)
+
+Corrections faites à la lecture du code du lecteur (Media3 1.5.1), sans Shield sous la main : le **journal de lecture** ajouté ici sert à vérifier sur ta TV, et à trouver ce qui resterait.
+
+#### Fixed
+- **Plus de son après un accroc du décodeur audio.** Le secours « son décodé par l'appli » (FFmpeg) coupait le décodeur d'Android, mais la piste restait rattachée à ce décodeur coupé : plus aucun son, alors qu'une bulle annonçait le contraire. Le décodeur d'Android est maintenant masqué au lecteur, la piste passe réellement à FFmpeg, et l'appli vérifie que la piste est lue ; sinon elle revient aux décodeurs d'Android
+- **Une erreur en cours d'épisode arrêtait la lecture** sur un message de « format » (« Format vidéo non pris en charge », « Sortie audio impossible (format non accepté…) »), même quand le fichier était bon : décodeur repris par Android, liaison HDMI coupée une seconde, coupure réseau. Le lecteur se relance maintenant seul, au même endroit : jusqu'à 3 essais espacés pour la sortie son et le réseau, puis un saut de 5 s et de 15 s si un passage du fichier est illisible, 6 reprises au plus en 5 minutes. Les fichiers de l'écran Vidéos et des séries maison (Naruto Kai…), qui n'avaient aucun secours, en profitent aussi
+- **Épisode suivant : l'ampli était re-réglé à chaque épisode** (allumage, entrée, programme sonore, **volume du préréglage**, voix, basses), pile au moment où le nouveau lecteur ouvrait le son. Comme Kodi avec sa liste de lecture, le préréglage n'est plus envoyé qu'au lancement à la main ; le volume choisi à la télécommande reste, et le programme sonore n'est renvoyé que s'il change
+- **Épisode suivant : deux lecteurs en même temps.** Le lecteur de l'épisode fini jouait encore pendant le fondu entre les deux écrans, et celui du suivant pouvait trouver le décodeur ou la sortie son occupés. Le lecteur est arrêté avant de changer d'écran, et le suivant n'est créé qu'une fois le précédent libéré (400 ms de marge, 3 s d'attente au plus). Les bandes-annonces passent par le même sas
+- Messages d'erreur : ils disent si c'est **le son ou l'image** qui coince (« Le décodeur du son a lâché, malgré plusieurs reprises », « Sortie son impossible : l'ampli ou la TV n'accepte pas ce son, ou la liaison HDMI s'est interrompue ») et ne parlent plus de « format » quand ce n'en est pas un. Une sortie son refusée ne lance plus une conversion inutile par Jellyfin
+
+#### Added
+- **Journal de lecture** : le lecteur note ce qu'il fait (ce que la liaison HDMI annonce, pistes du fichier, décodeurs ouverts, sortie son, erreurs, reprises tentées, commandes à l'ampli) et l'envoie au serveur à chaque erreur, à chaque reprise réussie et à la fin du titre. À lire dans la web app (**Journal d'activité › Lectures**, une ligne par accroc), dans `data/player-logs/<date>-<appareil>.log` (30 fichiers gardés) ou par `docker logs arrmada 2>&1 | grep player-log`. Mode d'emploi : [android/README.md](android/README.md#journal-de-lecture-son-ou-image-qui-lâche)
+- Serveur : `POST /api/tv/player-log`, réservé aux appareils appairés ; ce que la TV envoie est borné (250 lignes de 500 caractères, 5 Mo par fichier) et le nom du fichier est fabriqué par le serveur. Un serveur plus ancien ignore le journal sans gêner la lecture. 10 tests serveur, 32 tests de l'appli
+
 ### Partages : partage titre par titre
 
 #### Added
