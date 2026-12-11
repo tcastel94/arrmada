@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Appli TV : nouvelle interface « Cinéma » et thèmes au choix (APK 2.15.0)
+
+L'accueil et la fiche film de l'appli TV sont refaits pour la Shield ([ADR-025](docs/adr/025-themes-appli-tv.md)). Ce que tu as validé : la piste « Cinéma » devient l'interface, les pistes « Rail » et « Mosaïque » deviennent des thèmes, le Tableau de bord disparaît.
+
+#### Added
+- **Réglages › Thème** : Cinéma (par défaut, y compris après la mise à jour), Rail, Mosaïque, ou Classique (l'interface d'avant). Une pastille par thème, la description du thème au focus, appliqué tout de suite et retenu par appareil
+- **Thème Cinéma** : menu du haut court (Accueil, Films, Séries, Musique, Ce soir, Plus ; Rechercher, Téléchargements, heure), grand titre sur l'image du film, « Reste 1 h 52 · fini vers 22:40 », une rangée à la fois ; **Plus** range Vidéos, Découvrir, Applis et Réglages
+- **Rangée « En ce moment »** sur l'accueil : tuiles **Ce soir** (ce qui sera fini avant l'heure choisie) et **Téléchargements** (nombre en cours, prochain prêt). Elle se déplace ou se masque dans *Réglages › Rangées de l'accueil*, comme les autres
+- **Thème Rail** : menu latéral qui se déplie au focus (Gauche pour l'ouvrir, Droite revient sur la vignette quittée), carte « à la une », titres sous les vignettes ; fiche avec l'affiche à gauche et une carte par ligne technique
+- **Thème Mosaïque** : grandes tuiles Reprendre, Ce soir et Téléchargements, puis les rangées en affiches ; fiche avec un grand titre, le boîtier et son disque, des tuiles Notes, Image, Son, Sous-titres
+- **Fiche film par thème** : mêmes boutons et mêmes règles partout (Reprendre au bon endroit, Depuis le début, Bande-annonce, Ma liste, OK sur un acteur ouvre sa filmographie), mise en page propre à chaque thème
+- Polices embarquées dans l'APK (Geist, Unbounded, DM Sans, Bricolage Grotesque, Playfair Display ; licence OFL, `android/licenses/`) : rien n'est téléchargé au lancement
+- 77 tests « télécommande » sans appareil (touches simulées, élément au focus vérifié) dans les quatre thèmes : focus de départ sur le premier titre à reprendre, tuiles, menu, Réglages atteignables même sur un accueil vide, Retour, thème changé accueil ouvert, boutons de la fiche film, réglage Thème
+
+#### Changed
+- Sur l'accueil TV, **Retour ramène le focus sur le menu** dans tous les thèmes ; un second Retour quitte l'appli
+- Téléphone et tablette : mise en page inchangée, seule la police suit le thème
+- Cartes de piste (Sous-titres, Réglages audio) un peu plus larges : « Audiodescription · Dolby Digital · Stéréo » tient sur une ligne avec les nouvelles polices
+
+#### Removed
+- **Écran Tableau de bord de l'appli** (TV, tablette, téléphone). La route serveur `/api/kodi/dashboard` reste : l'add-on Kodi s'en sert
+
+#### Non vérifié sans Shield
+- Fluidité réelle (dépliage du rail, défilement des rangées), marges de sécurité de ta TV, confort à 3 m. En cas de souci : *Réglages › Thème › Classique* remet l'interface d'avant
+
 ### Lecteur de l'appli TV : son coupé, épisode suivant, « format non reconnu » (APK 2.14.0)
 
 Corrections faites à la lecture du code du lecteur (Media3 1.5.1), sans Shield sous la main : le **journal de lecture** ajouté ici sert à vérifier sur ta TV, et à trouver ce qui resterait.
