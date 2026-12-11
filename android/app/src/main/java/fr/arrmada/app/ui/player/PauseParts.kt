@@ -6,6 +6,9 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -269,6 +272,22 @@ internal fun PauseTopBar(view: PauseView, modifier: Modifier = Modifier, status:
         Box(Modifier.weight(1f))
         KeyHint("Retour", "Quitter la lecture")
         Text(view.clock, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.padding(start = 20.dp))
+    }
+}
+
+/**
+ * Ligne au-dessus de la barre de lecture (Cinéma et Rail) : temps écoulé à
+ * gauche, « Fin à 22:40 » et temps restant à droite.
+ */
+@Composable
+internal fun PauseTimes(view: PauseView, modifier: Modifier = Modifier) {
+    val strong = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Text(formatClock(view.position / 1000), style = strong, color = Color.White)
+        Spacer(Modifier.weight(1f))
+        Text("Fin à ${view.endsAt}", style = MaterialTheme.typography.labelLarge, color = ArrColors.TextSecondary)
+        Spacer(Modifier.width(14.dp))
+        Text("−" + formatClock(view.remaining), style = strong, color = Color.White)
     }
 }
 

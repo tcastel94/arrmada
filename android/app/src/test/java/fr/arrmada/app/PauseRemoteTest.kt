@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Test
@@ -129,7 +130,7 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA).map { arrayOf<Any>(it) }
+        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL).map { arrayOf<Any>(it) }
     }
 
     @Test
@@ -155,6 +156,14 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
         showPause(theme, meta = null)
         rule.onNode(hasText("Dune", ignoreCase = true)).assertExists()
         focused().assert(labelled("Reprendre"))
+    }
+
+    @Test
+    fun `rail, l'affiche et le fil du titre`() {
+        assumeTrue("affiche et fil : Rail seulement", theme == UiTheme.RAIL)
+        showPause(theme)
+        rule.onNode(hasText("Films › Science-fiction")).assertExists()
+        rule.onNode(hasContentDescription("Dune")).assertExists()
     }
 
     @Test

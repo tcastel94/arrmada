@@ -352,8 +352,9 @@ fun PauseMenu(
         content = content,
     )
     when (layoutTheme()) {
-        UiTheme.CLASSIC, UiTheme.RAIL, UiTheme.MOSAIC -> PauseClassic(view)
+        UiTheme.CLASSIC, UiTheme.MOSAIC -> PauseClassic(view)
         UiTheme.CINEMA -> PauseCinema(view)
+        UiTheme.RAIL -> PauseRail(view)
     }
 
     // Panneau Sous-titres / Qualité ouvert : Retour le referme (sans quitter la lecture)

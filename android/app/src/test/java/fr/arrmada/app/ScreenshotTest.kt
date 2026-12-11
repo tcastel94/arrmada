@@ -414,6 +414,9 @@ class ScreenshotTest {
         // 40 lettres, sans logo : le titre passe sur deux lignes sans pousser la barre hors de l'écran
         pauseShot("53-menu-pause-cinema-titre-long", UiTheme.CINEMA, dune.toMeta().copy(title = "Les Aventures extraordinaires d'Adèle B."))
 
+    @Test
+    fun menuPauseRail() = pauseShot("54-menu-pause-rail", UiTheme.RAIL)
+
     /** Pistes d'un film : Atmos (anglais), DD+ 5.1 VFF choisie, DTS-HD VFQ illisible ; sous-titres. */
     private fun sampleTracks(): Tracks {
         fun audio(mime: String, lang: String, channels: Int, label: String? = null) =

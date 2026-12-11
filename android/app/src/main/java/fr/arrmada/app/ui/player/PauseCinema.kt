@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,7 +35,6 @@ import fr.arrmada.app.ui.components.KeyHint
 import fr.arrmada.app.ui.components.PauseScrim
 import fr.arrmada.app.ui.components.PillShape
 import fr.arrmada.app.ui.components.Pressed
-import fr.arrmada.app.ui.components.formatClock
 import fr.arrmada.app.ui.components.gutter
 import fr.arrmada.app.ui.components.tapToClick
 import fr.arrmada.app.ui.theme.ArrColors
@@ -135,13 +133,7 @@ internal fun PauseCinema(view: PauseView) {
                 }
 
                 // ── Barre de lecture : temps écoulé à gauche, fin et temps restant à droite ──
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(formatClock(view.position / 1000), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                    Spacer(Modifier.weight(1f))
-                    Text("Fin à ${view.endsAt}", style = MaterialTheme.typography.labelLarge, color = ArrColors.TextSecondary)
-                    Spacer(Modifier.width(14.dp))
-                    Text("−" + formatClock(view.remaining), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                }
+                PauseTimes(view, Modifier.padding(top = 16.dp))
                 PauseScrubber(view, Modifier.padding(top = 4.dp))
 
                 // ── Onglets, et ce que fait OK dans la rangée ──
