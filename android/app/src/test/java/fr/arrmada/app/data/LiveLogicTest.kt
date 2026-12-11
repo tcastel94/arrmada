@@ -178,24 +178,6 @@ class LiveLogicTest {
         assertTrue(AmpLogic.PROGRAMS.any { it.first == "straight" })
     }
 
-    // ── Tableau de bord ──
-
-    @Test
-    fun `stockage dédoublonné et résumé`() {
-        val tb = 1024L * 1024 * 1024 * 1024
-        val dash = Dashboard(
-            stats = DashStats(movies = 3412, series = 186, totalSize = "42.1 TB"),
-            disks = listOf(Disk("/mnt/user", 60 * tb, 13 * tb), Disk("/mnt/user", 60 * tb, 13 * tb), Disk("/data", 60 * tb, 13 * tb)),
-            downloads = listOf(DashDownload("A", 60.0, "00:12:00", "radarr")),
-            downloadsCount = 3,
-        )
-        val storage = DashboardLogic.storage(dash)
-        assertEquals(78, storage.usedPct)
-        assertEquals("78 % · 13,0${nbsp}To libres", storage.hint)
-        assertEquals("3${nbsp}412 films · 186 séries · 42.1 TB · 3 téléchargements en cours", DashboardLogic.summary(dash))
-        assertEquals("60 % · 12 min · Radarr", DashboardLogic.downloadMeta(dash.downloads[0]))
-    }
-
     // ── Ce soir ──
 
     @Test

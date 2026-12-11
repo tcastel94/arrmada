@@ -57,11 +57,6 @@ import fr.arrmada.app.data.WatchState
 import fr.arrmada.app.data.AmpDevice
 import fr.arrmada.app.data.Board
 import fr.arrmada.app.data.BoardCard
-import fr.arrmada.app.data.DashDownload
-import fr.arrmada.app.data.DashService
-import fr.arrmada.app.data.DashStats
-import fr.arrmada.app.data.Dashboard
-import fr.arrmada.app.data.Disk
 import fr.arrmada.app.data.EventLogic
 import fr.arrmada.app.data.PlayAnnounce
 import fr.arrmada.app.data.QueueItem
@@ -72,7 +67,6 @@ import fr.arrmada.app.notify.ReadyCard
 import fr.arrmada.app.notify.Toast
 import fr.arrmada.app.ui.apps.AppsContent
 import fr.arrmada.app.ui.apps.InstalledApp
-import fr.arrmada.app.ui.board.DashboardContent
 import fr.arrmada.app.ui.downloads.DownloadsContent
 import fr.arrmada.app.ui.home.TonightContent
 import fr.arrmada.app.ui.intro.IntroFrame
@@ -618,24 +612,6 @@ class ScreenshotTest {
         }
     }
 
-    private fun dashboard(): Dashboard {
-        val tb = 1024L * 1024 * 1024 * 1024
-        return Dashboard(
-            services = listOf("Radarr", "Sonarr", "SABnzbd", "Prowlarr", "Bazarr", "Jellyfin").map { DashService(it, it.lowercase(), true) } + DashService("qBittorrent", "qbittorrent", false),
-            stats = DashStats(movies = 3412, series = 186, episodes = 9120, totalSize = "42,1 To"),
-            disks = listOf(Disk("/mnt/user", 60 * tb, 13 * tb)),
-            downloads = listOf(DashDownload("Oppenheimer", 41.0, "00:38:00", "radarr"), DashDownload("Tenet", 12.0, null, "radarr")),
-            downloadsCount = 4,
-        )
-    }
-
-    @Test
-    fun tableauDeBord() {
-        captureRoboImage(shot("19-tableau-de-bord")) {
-            ArrMadaTheme { DashboardContent(dashboard(), titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i) }, evening, evening, noAbsolute, {}, {}, {}) }
-        }
-    }
-
     @Test
     fun intro() {
         captureRoboImage(shot("20-intro")) {
@@ -732,16 +708,6 @@ class ScreenshotTest {
                 TouchShell(selected = "queue", visible = true, onGo = {}) {
                     DownloadsContent(board(), evening, speeds, noAbsolute, {}, {}, {}, {})
                 }
-            }
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
-    fun telephoneTableauDeBord() {
-        captureRoboImage(shot("33-telephone-tableau-de-bord")) {
-            OnScreen(phone) {
-                DashboardContent(dashboard(), titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i) }, evening, evening, noAbsolute, {}, {}, {})
             }
         }
     }

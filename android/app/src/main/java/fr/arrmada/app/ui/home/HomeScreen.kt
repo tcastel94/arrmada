@@ -222,7 +222,6 @@ val TOP_TOOLS = listOf(
     TopTool("search", "Rechercher", GlassIcons.Search),
     TopTool("queue", "Téléchargements", GlassIcons.Download),
     TopTool("apps", "Applis", GlassIcons.Apps),
-    TopTool("board", "Tableau de bord", GlassIcons.Board),
     TopTool("settings", "Réglages", GlassIcons.Settings),
 )
 

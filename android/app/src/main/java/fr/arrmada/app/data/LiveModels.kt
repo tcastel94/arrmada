@@ -211,47 +211,6 @@ data class CameraEvent(
 @Serializable
 data class CameraSnapshot(val mime: String = "image/jpeg", val image: String = "")
 
-// ─── Tableau de bord (GET /api/kodi/dashboard) ──────────────────────────────
-
-@Serializable
-data class Dashboard(
-    val services: List<DashService> = emptyList(),
-    val stats: DashStats = DashStats(),
-    val disks: List<Disk> = emptyList(),
-    val downloads: List<DashDownload> = emptyList(),
-    @SerialName("downloads_count") val downloadsCount: Int? = null,
-)
-
-@Serializable
-data class DashService(
-    val name: String = "",
-    val type: String = "",
-    @SerialName("is_enabled") val isEnabled: Boolean = false,
-)
-
-@Serializable
-data class DashStats(
-    @SerialName("movies_count") val movies: Int = 0,
-    @SerialName("series_count") val series: Int = 0,
-    @SerialName("episodes_count") val episodes: Int = 0,
-    @SerialName("total_size_human") val totalSize: String? = null,
-)
-
-@Serializable
-data class Disk(
-    val path: String = "",
-    @SerialName("total_bytes") val totalBytes: Long = 0,
-    @SerialName("free_bytes") val freeBytes: Long = 0,
-)
-
-@Serializable
-data class DashDownload(
-    val title: String = "",
-    val progress: Double = 0.0,
-    val timeleft: String? = null,
-    val service: String? = null,
-)
-
 /** Profil famille (ADR-008) : qui regarde. */
 @Serializable
 data class FamilyProfile(

@@ -328,12 +328,10 @@ class Repository(private val api: Api) {
     suspend fun ampControl(action: String, value: kotlinx.serialization.json.JsonElement?): ActionResult =
         api.post("/api/yamaha/control", AmpControl(action, value))
 
-    // ── Événements, caméra, tableau de bord, bande-annonce ──
+    // ── Événements, caméra, bande-annonce ──
     suspend fun events(sinceId: Long): EventsPage = api.get("/api/events/recent?since_id=$sinceId")
 
     suspend fun cameraSnapshot(id: Int): CameraSnapshot = api.get("/api/cameras/snapshot/$id")
-
-    suspend fun dashboard(): Dashboard = api.get("/api/kodi/dashboard")
 
     // ── Téléphone / tablette : envoyer un titre sur une TV ──
     suspend fun playTargets(): List<PlayTarget> = api.get<PlayTargets>("/api/tv/targets").items

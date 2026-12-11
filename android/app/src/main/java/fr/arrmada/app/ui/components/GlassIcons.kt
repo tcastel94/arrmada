@@ -36,11 +36,6 @@ object GlassIcons {
         "M4,13h7v7h-7z",
         "M13,13h7v7h-7z",
     )
-    val Board: ImageVector = stroke(
-        "board",
-        "M4,17a8,8 0 1,1 16,0",
-        "M12,17L16,12",
-    )
     val Settings: ImageVector = stroke(
         "settings",
         "M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0",
