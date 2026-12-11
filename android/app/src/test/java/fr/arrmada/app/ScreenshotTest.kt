@@ -234,6 +234,14 @@ class ScreenshotTest {
     }
 
     @Test
+    fun accueilRail() {
+        // Thème Rail : menu latéral replié, carte « à la une », rangées avec titre sous les vignettes
+        captureRoboImage(shot("43-accueil-rail")) {
+            ArrMadaTheme(UiTheme.RAIL) { HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas), now = evening) }
+        }
+    }
+
+    @Test
     fun accueilCinemaTitreLong() {
         // Titre très long : deux lignes au plus dans le héros, rien ne déborde sur les rangées
         val long = "Le Seigneur des anneaux : La Communauté de l’anneau"

@@ -23,6 +23,8 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import com.github.takahirom.roborazzi.captureRoboImage
+import fr.arrmada.app.data.FamilyProfile
 import fr.arrmada.app.data.HomeLayoutLogic
 import fr.arrmada.app.data.LibraryItem
 import fr.arrmada.app.data.QueueItem
@@ -183,7 +185,7 @@ class RemoteTest(private val theme: UiTheme) : RemoteHarness() {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.CLASSIC).map { arrayOf<Any>(it) }
+        fun themes(): List<Array<Any>> = listOf(UiTheme.CINEMA, UiTheme.RAIL, UiTheme.CLASSIC).map { arrayOf<Any>(it) }
     }
 
     /** Touche qui mène du premier titre à reprendre à la tuile « Ce soir », puis à « Téléchargements ». */
@@ -307,5 +309,78 @@ class RemoteThemeTest : RemoteHarness() {
         // Bas sur la dernière rangée : le focus ne se perd pas
         press(Key.DirectionDown)
         focused().assert(hasAnyAncestor(hasTestTag("row-recent")))
+    }
+
+    /** Largeur du menu latéral, en dp (64 replié, 276 déplié). */
+    private fun railWidth(): Float = rule.onNodeWithTag("menu").fetchSemanticsNode().boundsInRoot.width / rule.density.density
+
+    @Test
+    fun `Rail, Gauche ouvre le menu sur Accueil, Droite revient sur la carte quittée`() {
+        show(UiTheme.RAIL)
+        assertTrue("menu replié au départ", railWidth() < 80f)
+        press(Key.DirectionRight) // deuxième titre de « Reprendre »
+        focused().assert(labelled("Interstellar"))
+        press(Key.DirectionLeft, times = 2) // retour au premier titre, puis sortie par la gauche
+        focused().assert(inMenu() and labelled("Accueil"))
+        rule.mainClock.advanceTimeBy(600) // fin de l'ouverture du menu
+        assertTrue("menu déplié quand il a le focus", railWidth() > 200f)
+        // On descend dans le menu, puis Droite : retour à la carte d'où l'on venait
+        press(Key.DirectionDown)
+        focused().assert(labelled("Films"))
+        press(Key.DirectionRight)
+        focused().assert(labelled("Dune"))
+        rule.mainClock.advanceTimeBy(600)
+        assertTrue("menu replié quand le focus est dans le contenu", railWidth() < 80f)
+    }
+
+    @Test
+    fun `Rail, Retour puis Droite revient sur la carte quittée et non sur la plus proche`() {
+        show(UiTheme.RAIL)
+        press(Key.DirectionRight) // deuxième titre de « Reprendre »
+        focused().assert(labelled("Interstellar"))
+        back() // Retour : le menu, sur « Accueil »
+        // Tout en bas du menu : l'élément le plus proche à droite n'est plus la rangée quittée
+        moveUntil(Key.DirectionDown, labelled("Réglages"))
+        press(Key.DirectionRight)
+        focused().assert(labelled("Interstellar"))
+        // Même chose depuis la rangée des tuiles, sur la seconde tuile
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        focused().assert(hasTestTag("tile-downloads"))
+        back()
+        press(Key.DirectionRight)
+        focused().assert(hasTestTag("tile-downloads"))
+    }
+
+    @Test
+    fun railMenuOuvert() {
+        // Capture du menu déplié (il ne l'est qu'avec le focus : impossible depuis ScreenshotTest)
+        val viewer = FamilyProfile(2, "Thomas", "#34D399", "🎬")
+        // 12 téléchargements (une saison entière) : « 12 en cours » doit tenir à côté de « Téléchargements »
+        val queue = (1..12).map { QueueItem(id = 800L + it, title = "Épisode $it", progress = 10.0 * (it % 9), timeLeft = "00:20:00", posterUrl = "https://img/p2") }
+        show(UiTheme.RAIL, state = fullState().copy(queue = queue), actions = HomeActions(go = { went += it }, viewer = viewer))
+        press(Key.DirectionLeft)
+        press(Key.DirectionDown) // « Films » : la pastille blanche du focus se distingue du trait bleu d'« Accueil »
+        rule.mainClock.advanceTimeBy(600)
+        focused().assert(inMenu() and labelled("Films"))
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/52-rail-menu-ouvert.png")
+    }
+
+    @Test
+    fun `Rail, Bas cale la rangée suivante à la place de la première`() {
+        show(UiTheme.RAIL)
+        val top = topOf("row-resume")
+        press(Key.DirectionDown)
+        focused().assert(hasTestTag("tile-tonight"))
+        assertTrue("« En ce moment » doit monter à la place de « Reprendre »", abs(topOf("row-now") - top) <= 2f)
+    }
+
+    @Test
+    fun `Rail, OK sur une entrée du menu ouvre son écran`() {
+        show(UiTheme.RAIL)
+        press(Key.DirectionLeft)
+        moveUntil(Key.DirectionDown, labelled("Ce soir"))
+        press(Key.DirectionCenter)
+        assertEquals(listOf("tonight"), went)
     }
 }

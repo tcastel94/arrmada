@@ -5,12 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,13 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +38,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -186,8 +178,10 @@ internal fun HomeCinema(model: HomeModel, state: HomeState, absolute: (String?) 
                 }
             }
 
-            // ── Rangées ──
-            CinemaRows(model, absolute, actions, focus) { focusKey = it }
+            // ── Rangées : celle qui a le focus est calée en haut de la zone, la suivante dépasse ──
+            SnapRows(model.rows, head = RowHead + RowPad) { index, row ->
+                CinemaRow(model, row, first = index == 0, absolute, actions, focus) { focusKey = it }
+            }
         }
     }
 
@@ -259,52 +253,6 @@ private fun CinemaHero(hero: Hero) {
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (hero.progress != null) ProgressBar(hero.progress, Modifier.width(210.dp), height = 4.dp)
                 if (hero.remaining != null) Text(hero.remaining, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-        }
-    }
-}
-
-/** Pastille technique au contour fin (« 4K », « DOLBY VISION ») : une information, pas un bouton. */
-@Composable
-private fun OutlineBadge(text: String) {
-    val shape = RoundedCornerShape(5.dp)
-    Box(Modifier.border(1.dp, Color(0x99FFFFFF), shape).padding(horizontal = 6.dp, vertical = 1.dp)) {
-        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp), color = Color.White, maxLines = 1)
-    }
-}
-
-/**
- * Où le défilement vertical amène l'élément qui prend le focus : son haut à
- * [head] du haut de la zone, c'est-à-dire sa rangée calée tout en haut.
- *
- * D'origine, une liste ne défile que du strict nécessaire pour montrer
- * l'élément au focus : la rangée suivante resterait coincée en bas, à
- * moitié coupée. Ici on ne change que la *cible* du défilement ; tout le
- * reste (qui a le focus, quand défiler) reste le mécanisme standard.
- */
-@OptIn(ExperimentalFoundationApi::class)
-private class RowSnap(private val head: Float) : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - head
-}
-
-/** Les rangées : celle qui a le focus est calée en haut de la zone, la suivante dépasse. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun CinemaRows(model: HomeModel, absolute: (String?) -> String?, actions: HomeActions, focus: HomeFocus, onFocus: (String) -> Unit) {
-    val density = LocalDensity.current
-    // Le réglage d'origine, rendu tel quel au défilement horizontal de chaque rangée
-    val horizontal = LocalBringIntoViewSpec.current
-    val snap = remember(density) { RowSnap(with(density) { (RowHead + RowPad).toPx() }) }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides snap) {
-        LazyColumn(
-            // Marge basse : la dernière rangée peut, elle aussi, monter en haut de la zone
-            contentPadding = PaddingValues(bottom = 96.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            itemsIndexed(model.rows, key = { _, row -> row.row.id }) { index, row ->
-                CompositionLocalProvider(LocalBringIntoViewSpec provides horizontal) {
-                    CinemaRow(model, row, first = index == 0, absolute, actions, focus, onFocus)
-                }
             }
         }
     }

@@ -217,6 +217,57 @@ fun LandscapeCard(
 }
 
 /**
+ * Carte « à légende » : l'image prend le focus, le titre et le sous-titre
+ * sont écrits dessous (thèmes Rail et Mosaïque). [ratio] : largeur / hauteur
+ * de l'image (16:9 pour une vignette, 2:3 pour une affiche).
+ */
+@Composable
+fun CaptionCard(
+    imageUrl: String?,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 200.dp,
+    ratio: Float = 16f / 9f,
+    progress: Float? = null,
+    tag: String? = null, // étiquette en haut à gauche (« Hier », « 3 vus sur 8 »…)
+    onFocus: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null, // appui long (OK maintenu) : menu du titre
+) {
+    var tint by remember(imageUrl) { mutableStateOf(PosterGlow.cached(imageUrl)) }
+    Column(modifier.width(width)) {
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = Modifier
+                .width(width)
+                .height(width / ratio)
+                .tapToClick(onClick, onLongClick)
+                .onFocusChanged { if (it.isFocused) onFocus() },
+            shape = ClickableSurfaceDefaults.shape(CardShape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(FocusRing, shape = CardShape)),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = focusGlow(tint)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = ArrColors.Card,
+                focusedContainerColor = ArrColors.Card,
+            ),
+        ) {
+            ArtImage(imageUrl, title, Modifier.fillMaxSize(), onColor = { tint = it })
+            if (tag != null) CardTag(tag, Modifier.align(Alignment.TopStart).padding(6.dp))
+            // Progression collée au bas de l'image, sur toute sa largeur
+            if (progress != null && progress > 0f) {
+                ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), height = 4.dp)
+            }
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp))
+        // Ligne toujours réservée : les rangées gardent la même hauteur avec ou sans sous-titre
+        Text(subtitle.orEmpty(), style = MaterialTheme.typography.labelMedium, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
  * Image distante ; fond de carte uni tant qu'elle charge ou si elle manque.
  * [onColor] : reçoit la teinte de l'image une fois chargée (halo des cartes) ;
  * l'image est alors gardée lisible par l'appli (pas en mémoire graphique seule).

@@ -2,9 +2,14 @@ package fr.arrmada.app.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,8 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,17 +32,22 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -75,11 +89,40 @@ import java.time.LocalDateTime
  * le focus (sinon les flèches ne « voient » rien) :
  *  - [placed] : le focus de départ n'est posé qu'une fois par affichage de
  *    l'accueil ; une rangée qui arrive plus tard (les sagas) ne le vole pas ;
- *  - [menu] : l'entrée « Accueil » du menu, où la touche Retour ramène.
+ *  - [menu] : l'entrée « Accueil » du menu, où la touche Retour ramène ;
+ *  - [lastRow] : la rangée qui avait le focus en dernier (voir [rememberedRow]).
  */
 class HomeFocus {
     val menu = FocusRequester()
     var placed = false
+    var lastRow: FocusRequester? = null
+}
+
+/**
+ * À poser sur une rangée (liste horizontale, ou groupe des deux tuiles) :
+ *  - la rangée retient sa carte : quand le focus y revient, il se repose sur
+ *    la carte qu'on y avait quittée (focusRestorer) ;
+ *  - l'accueil retient la rangée ([HomeFocus.lastRow]) : un menu latéral peut
+ *    y renvoyer le focus (Droite depuis le menu du thème Rail).
+ *
+ * Pourquoi deux étages faits à la main : focusRestorer ne retient que son
+ * enfant direct, et deux focusRestorer emboîtés (liste des rangées, puis
+ * rangée) se gênent dans cette version de Compose : le focus finissait sur
+ * la liste elle-même, donc nulle part pour la télécommande.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun Modifier.rememberedRow(focus: HomeFocus): Modifier {
+    val requester = remember { FocusRequester() }
+    // La rangée quitte l'écran (défilement, données rechargées) : on l'oublie,
+    // demander le focus à une rangée disparue ferait planter l'appli
+    DisposableEffect(requester) {
+        onDispose { if (focus.lastRow === requester) focus.lastRow = null }
+    }
+    return this
+        .onFocusChanged { if (it.hasFocus) focus.lastRow = requester }
+        .focusRequester(requester)
+        .focusRestorer()
 }
 
 /**
@@ -354,5 +397,61 @@ private fun NowTile(
                 }
             }
         }
+    }
+}
+
+// ── Rangées ──
+
+/**
+ * Où le défilement vertical amène l'élément qui prend le focus : son haut à
+ * [head] du haut de la zone, c'est-à-dire sa rangée calée tout en haut.
+ *
+ * D'origine, une liste ne défile que du strict nécessaire pour montrer
+ * l'élément au focus : la rangée suivante resterait coincée en bas, à
+ * moitié coupée. Ici on ne change que la *cible* du défilement ; tout le
+ * reste (qui a le focus, quand défiler) reste le mécanisme standard.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class RowSnap(private val head: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - head
+}
+
+/**
+ * Les rangées d'un accueil « à rangée active » (Cinéma, Rail) : celle qui a
+ * le focus se cale en haut de la zone, la suivante dépasse en bas. [head] :
+ * distance entre le haut d'une rangée et le haut de ses cartes (la même pour
+ * toutes les rangées du gabarit).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SnapRows(
+    rows: List<HomeRow>,
+    head: Dp,
+    modifier: Modifier = Modifier,
+    row: @Composable (index: Int, row: HomeRow) -> Unit,
+) {
+    val density = LocalDensity.current
+    // Le réglage d'origine, rendu tel quel au défilement horizontal de chaque rangée
+    val horizontal = LocalBringIntoViewSpec.current
+    val snap = remember(density, head) { RowSnap(with(density) { head.toPx() }) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides snap) {
+        LazyColumn(
+            // Marge basse : la dernière rangée peut, elle aussi, monter en haut de la zone
+            contentPadding = PaddingValues(bottom = 120.dp),
+            modifier = modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(rows, key = { _, item -> item.row.id }) { index, item ->
+                CompositionLocalProvider(LocalBringIntoViewSpec provides horizontal) { row(index, item) }
+            }
+        }
+    }
+}
+
+/** Pastille technique au contour fin (« 4K », « DOLBY VISION ») : une information, pas un bouton. */
+@Composable
+internal fun OutlineBadge(text: String) {
+    val shape = RoundedCornerShape(5.dp)
+    Box(Modifier.border(1.dp, Color(0x99FFFFFF), shape).padding(horizontal = 6.dp, vertical = 1.dp)) {
+        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp), color = Color.White, maxLines = 1)
     }
 }
