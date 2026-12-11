@@ -202,6 +202,7 @@ fun PauseMenu(
             onAuto = onAuto,
             onApplyAdvice = onApplyAdvice,
             onClose = { showAudio = false },
+            title = title,
         )
         LaunchedEffect(Unit) { backFromAudio = true }
         return

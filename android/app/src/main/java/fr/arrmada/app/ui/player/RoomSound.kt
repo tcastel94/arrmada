@@ -54,6 +54,8 @@ internal class RoomSound(
     var hasAmp by mutableStateOf(false)
     var layout by mutableStateOf<SoundAdvisor.Layout?>(null)
     var room by mutableStateOf("")
+    // Nom de la pièce seul (« Salle de cinéma ») : tuile de la pièce des Réglages audio Mosaïque
+    var place by mutableStateOf<String?>(null)
     var autoSound by mutableStateOf(app.prefs.autoSound)
     // Programme déjà posé par le décodage auto : celui du titre d'avant si on enchaîne
     var appliedProgram by mutableStateOf<String?>(if (chained) app.lastAutoProgram else null)
@@ -76,10 +78,8 @@ internal class RoomSound(
         val profile = profiles[me.room] ?: profiles[if ("cin" in me.room.lowercase()) "cinema" else "salon"]
         // Enceintes non renseignées : on suppose un 5.1, le cas le plus courant
         layout = SoundAdvisor.layout(profile?.speakers) ?: SoundAdvisor.layout("5.1")
-        room = listOfNotNull(
-            profile?.name?.ifBlank { null } ?: me.room.replaceFirstChar { it.uppercase() },
-            layout?.let { "enceintes ${it.label}" },
-        ).joinToString(" · ")
+        place = profile?.name?.ifBlank { null } ?: me.room.replaceFirstChar { it.uppercase() }
+        room = listOfNotNull(place, layout?.let { "enceintes ${it.label}" }).joinToString(" · ")
     }
 
     /** Commande à l'ampli, puis relecture de son état (le réglage choisi s'entoure). */

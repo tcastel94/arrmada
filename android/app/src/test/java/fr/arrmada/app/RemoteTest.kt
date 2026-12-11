@@ -13,6 +13,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
+import fr.arrmada.app.data.AmpDevice
 import fr.arrmada.app.data.Chapter
 import fr.arrmada.app.data.FileInfo
 import fr.arrmada.app.data.Quality
@@ -313,6 +314,7 @@ abstract class RemoteHarness {
         meta: PlaybackMeta? = dune.toMeta(),
         audioOpen: Boolean = false,
         audio: AudioContext? = null,
+        amp: AmpDevice? = null,
     ) {
         val info = if (chapters) pausePlay else pausePlay.copy(chapters = emptyList())
         rule.setContent {
@@ -328,6 +330,7 @@ abstract class RemoteHarness {
                     onSeek = { seeks += it },
                     onSelectTrack = { _, _ -> },
                     audio = audio,
+                    amp = amp,
                     audioOpen = audioOpen,
                     quality = QualityChoice(if (quality) qualities else qualities.take(1), Quality.ORIGINAL) {},
                     now = evening,

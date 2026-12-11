@@ -5,7 +5,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.unit.dp
+import fr.arrmada.app.data.AmpDevice
+import fr.arrmada.app.data.SoundAdvisor
 import fr.arrmada.app.data.UiTheme
+import fr.arrmada.app.ui.player.AudioContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -182,12 +186,56 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
     }
 
     @Test
+    fun `les Réglages audio nomment le titre`() {
+        showPause(theme, audioOpen = true)
+        rule.onNode(hasText("Dune", ignoreCase = true)).assertExists()
+    }
+
+    @Test
+    fun `mosaïque, la tuile de la pièce montre les enceintes`() {
+        assumeTrue("tuile de la pièce : Mosaïque seulement", theme == UiTheme.MOSAIC)
+        val audio = AudioContext(
+            "Salle de cinéma · enceintes 7.2.2", hasAmp = true,
+            advice = SoundAdvisor.advise(SoundAdvisor.layout("7.2.2"), null), auto = true,
+            place = "Salle de cinéma", speakers = "7.2.2",
+        )
+        showPause(theme, audioOpen = true, audio = audio)
+        // « 7.2.2 » seul, en grands chiffres (ailleurs il n'est que dans « … · enceintes 7.2.2 »)
+        rule.onNode(hasText("7.2.2")).assertExists()
+    }
+
+    @Test
+    fun `tous les réglages de l'ampli tiennent dans la largeur de l'écran`() {
+        val audio = AudioContext(
+            "Salle de cinéma · enceintes 7.2.2", hasAmp = true,
+            advice = SoundAdvisor.advise(SoundAdvisor.layout("7.2.2"), null), auto = true,
+            place = "Salle de cinéma", speakers = "7.2.2",
+        )
+        val amp = AmpDevice(name = "Yamaha RX-A6A", online = true, power = "on", volumePct = 58, actualDb = -26.5,
+            soundProgram = "surr_decoder", dialogLevel = 1, adaptiveDrc = false, extraBass = true, subwooferVolume = 2)
+        showPause(theme, audioOpen = true, audio = audio, amp = amp)
+        val width = rule.onRoot().fetchSemanticsNode().size.width
+        // Dernière pastille de chaque groupe : si elle tient, le groupe tient (la page défile en hauteur, pas en largeur)
+        listOf("Spectacle", "Muet", "+3", "Désactivé", "Neutre").forEach { label ->
+            val chips = rule.onAllNodes(hasText(label) and hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
+            assertTrue("« $label » absent en ${theme.label}", chips.isNotEmpty())
+            // Une rangée trop étroite n'envoie pas la dernière pastille dehors : elle l'écrase
+            val minWidth = with(rule.density) { 32.dp.toPx() } // « +3 » fait 47 dp ; écrasée, une pastille tombe à 0
+            chips.forEach { chip ->
+                assertTrue("« $label » écrasée en ${theme.label} (${chip.size.width} px)", chip.size.width >= minWidth)
+                // positionInRoot + taille : boundsInRoot serait rogné au bord de l'écran et passerait toujours
+                assertTrue("« $label » sort de l'écran en ${theme.label}", chip.positionInRoot.x + chip.size.width <= width)
+            }
+        }
+    }
+
+    @Test
     fun `les trois onglets tiennent dans l'écran`() {
         showPause(theme)
         val width = rule.onRoot().fetchSemanticsNode().size.width
         listOf("Chapitres", "Infos", "Distribution").forEach { label ->
             val tab = rule.onNode(hasText(label) and hasClickAction()).fetchSemanticsNode()
-            assertTrue("onglet « $label » hors de l'écran en ${theme.label}", tab.boundsInRoot.right <= width)
+            assertTrue("onglet « $label » hors de l'écran en ${theme.label}", tab.positionInRoot.x + tab.size.width <= width)
             assertTrue("onglet « $label » démesuré en ${theme.label}", tab.size.width < width / 3)
         }
     }

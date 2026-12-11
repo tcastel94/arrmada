@@ -469,7 +469,7 @@ class ScreenshotTest {
         val amp = AmpDevice(name = "Yamaha RX-A6A", online = true, power = "on", volumePct = 58, actualDb = -26.5,
             soundProgram = "surr_decoder", dialogLevel = 1, adaptiveDrc = false, extraBass = true, subwooferVolume = 2)
         captureRoboImage(shot("05-reglages-audio-cinema")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
@@ -479,6 +479,38 @@ class ScreenshotTest {
             }
         }
     }
+
+    /** Réglages audio d'un thème : salle de cinéma 7.2.2, ampli Yamaha allumé, Atmos lu. */
+    private fun audioShot(name: String, theme: UiTheme) {
+        val tracks = sampleTracks()
+        val advice = SoundAdvisor.advise(SoundAdvisor.layout("7.2.2"), selectedSound(tracks, "TrueHD Atmos"))
+        val amp = AmpDevice(name = "Yamaha RX-A6A", online = true, power = "on", volumePct = 58, actualDb = -26.5,
+            soundProgram = "surr_decoder", dialogLevel = 1, adaptiveDrc = false, extraBass = true, subwooferVolume = 2)
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-pause", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    PauseMenu(
+                        info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
+                        absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
+                        audio = AudioContext("Salle de cinéma · enceintes 7.2.2", true, advice, auto = true,
+                            place = "Salle de cinéma", speakers = "7.2.2"),
+                        amp = amp, audioOpen = true,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun reglagesAudioThemeCinema() = audioShot("58-reglages-audio-cinema", UiTheme.CINEMA)
+
+    @Test
+    fun reglagesAudioThemeRail() = audioShot("58-reglages-audio-rail", UiTheme.RAIL)
+
+    @Test
+    fun reglagesAudioThemeMosaique() = audioShot("58-reglages-audio-mosaique", UiTheme.MOSAIC)
 
     @Test
     fun reglagesAudioFluxConverti() {
@@ -492,7 +524,7 @@ class ScreenshotTest {
             AudioTrack(index = 3, language = "fre", codec = "ac3", channels = 2, title = "Audiodescription"),
         )
         captureRoboImage(shot("42-reglages-audio-flux-converti")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
@@ -523,7 +555,7 @@ class ScreenshotTest {
         val tracks = sampleTracks()
         val advice = SoundAdvisor.advise(null, selectedSound(tracks, null))
         captureRoboImage(shot("18-reglages-audio-sans-ampli")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },

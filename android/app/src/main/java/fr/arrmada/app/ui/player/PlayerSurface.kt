@@ -638,7 +638,10 @@ internal fun PlayerSurface(
                 onSelectTrack = { type, choice -> trackChooser.select(type, choice) },
                 onQuit = { leave(onExit) },
                 onSkip = { seconds -> player.seekTo((player.currentPosition + seconds * 1000L).coerceAtLeast(0)) },
-                audio = AudioContext(roomSound.room, roomSound.hasAmp, advice, roomSound.autoSound),
+                audio = AudioContext(
+                    roomSound.room, roomSound.hasAmp, advice, roomSound.autoSound,
+                    place = roomSound.place, speakers = roomSound.layout?.label,
+                ),
                 amp = roomSound.amp,
                 onAmp = roomSound::ampCommand,
                 onAuto = { on ->
