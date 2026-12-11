@@ -75,6 +75,19 @@ class Prefs(context: Context) {
         )
     }
 
+    /**
+     * Thème de l'interface (Réglages › Thème), retenu par appareil. Observé
+     * en haut de l'appli : le changer redessine tous les écrans aussitôt.
+     * Rien de stocké (appli mise à jour) ou valeur inconnue : Cinéma.
+     */
+    private val _uiTheme = MutableStateFlow(UiTheme.parse(prefs.getString(KEY_UI_THEME, null)))
+    val uiTheme: StateFlow<UiTheme> = _uiTheme
+
+    fun setUiTheme(theme: UiTheme) {
+        prefs.edit().putString(KEY_UI_THEME, theme.id).apply()
+        _uiTheme.value = theme
+    }
+
     /** Décodage auto : l'ampli prend le programme conseillé pour le son du film. */
     var autoSound: Boolean
         get() = prefs.getBoolean(KEY_AUTO_SOUND, true)
@@ -137,6 +150,7 @@ class Prefs(context: Context) {
         const val KEY_AUTO_SOUND = "auto_sound"
         const val KEY_HOME_ROWS = "home_rows"
         const val KEY_HOME_LAYOUT = "home_layout"
+        const val KEY_UI_THEME = "ui_theme"
         const val KEY_DEFAULT_QUALITY = "default_quality"
         const val KEY_QUALITY_ASKED = "quality_asked"
         const val KEY_AMP_VOLUME_KEYS = "amp_volume_keys"

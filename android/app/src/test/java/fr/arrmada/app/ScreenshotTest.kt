@@ -57,11 +57,6 @@ import fr.arrmada.app.data.WatchState
 import fr.arrmada.app.data.AmpDevice
 import fr.arrmada.app.data.Board
 import fr.arrmada.app.data.BoardCard
-import fr.arrmada.app.data.DashDownload
-import fr.arrmada.app.data.DashService
-import fr.arrmada.app.data.DashStats
-import fr.arrmada.app.data.Dashboard
-import fr.arrmada.app.data.Disk
 import fr.arrmada.app.data.EventLogic
 import fr.arrmada.app.data.PlayAnnounce
 import fr.arrmada.app.data.QueueItem
@@ -72,7 +67,6 @@ import fr.arrmada.app.notify.ReadyCard
 import fr.arrmada.app.notify.Toast
 import fr.arrmada.app.ui.apps.AppsContent
 import fr.arrmada.app.ui.apps.InstalledApp
-import fr.arrmada.app.ui.board.DashboardContent
 import fr.arrmada.app.ui.downloads.DownloadsContent
 import fr.arrmada.app.ui.home.TonightContent
 import fr.arrmada.app.ui.intro.IntroFrame
@@ -111,6 +105,7 @@ import fr.arrmada.app.ui.player.PauseMenu
 import fr.arrmada.app.ui.player.RecapScreen
 import fr.arrmada.app.data.Recap
 import fr.arrmada.app.data.WatchlistItem
+import fr.arrmada.app.data.UiTheme
 import fr.arrmada.app.ui.player.SubtitleDownload
 import fr.arrmada.app.ui.player.selectedSound
 import fr.arrmada.app.data.SoundAdvisor
@@ -151,61 +146,8 @@ class ScreenshotTest {
     @Before
     fun setUp() {
         Motion.enabled = false
-        // Images factices : un aplat de couleur stable par adresse
-        Coil.setImageLoader(
-            ImageLoader.Builder(RuntimeEnvironment.getApplication())
-                .components { add(FakeImages) }
-                .build()
-        )
-    }
-
-    /**
-     * Fausses images (affiches, fonds, photos) : une « jaquette » abstraite
-     * dessinée à partir de l'URL (dégradé + halo + bas assombri), stable d'une
-     * capture à l'autre. Aucune vraie affiche (droits) et pas de réseau.
-     */
-    private object FakeImages : Interceptor {
-        private val palette = intArrayOf(0xFF2B4C7E.toInt(), 0xFF6B3A5B.toInt(), 0xFF2E6B5E.toInt(), 0xFF7A5C2E.toInt(), 0xFF3F3F7F.toInt(), 0xFF5E2E2E.toInt())
-        private val cache = HashMap<String, Bitmap>()
-
-        override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-            val key = chain.request.data.toString()
-            val bitmap = synchronized(cache) { cache.getOrPut(key) { artwork(abs(key.hashCode())) } }
-            return SuccessResult(
-                drawable = BitmapDrawable(RuntimeEnvironment.getApplication().resources, bitmap),
-                request = chain.request,
-                dataSource = DataSource.MEMORY,
-            )
-        }
-
-        /** Carré de 720 px : recadré en affiche (2:3) comme en fond (16:9). */
-        private fun artwork(seed: Int): Bitmap {
-            val size = 720f
-            val top = palette[seed % palette.size]
-            val bottom = palette[(seed / 7) % palette.size]
-            val bitmap = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.shader = LinearGradient(0f, 0f, size, size, top, bottom, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, size, size, paint)
-            // Halo lumineux, placé différemment pour chaque image
-            val cx = size * (0.2f + (seed % 60) / 100f)
-            val cy = size * (0.15f + (seed / 60 % 40) / 100f)
-            paint.shader = RadialGradient(cx, cy, size * 0.6f, 0x88FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
-            canvas.drawCircle(cx, cy, size * 0.6f, paint)
-            // Bandes diagonales discrètes, comme un motif d'affiche
-            paint.shader = null
-            paint.color = 0x14FFFFFF
-            paint.strokeWidth = size * 0.05f
-            for (i in 0..4) {
-                val x = size * (i * 0.28f - 0.2f) + (seed % 40)
-                canvas.drawLine(x, size, x + size * 0.6f, 0f, paint)
-            }
-            // Bas assombri (lisibilité du titre posé dessus)
-            paint.shader = LinearGradient(0f, size * 0.55f, 0f, size, 0x00000000, 0xB0000000.toInt(), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, size * 0.55f, size, size, paint)
-            return bitmap
-        }
+        // Images factices (TestImages.kt) : pas de réseau pendant les tests
+        installFakeImages()
     }
 
     private fun shot(name: String) = "build/outputs/roborazzi/$name.png"
@@ -251,7 +193,11 @@ class ScreenshotTest {
     private fun homeState() = HomeState(
         loading = false,
         resume = listOf(
-            ResumeEntry(WatchState(mediaType = "movie", id = "1001", position = 2530, total = 9300), movie(1, "Dune", 2021)),
+            // Fichier 4K Dolby Vision Atmos : ses pastilles s'affichent dans le héros
+            ResumeEntry(
+                WatchState(mediaType = "movie", id = "1001", position = 2530, total = 9300),
+                movie(1, "Dune", 2021).copy(quality = "Bluray-2160p", resolution = JsonPrimitive(2160), dynamicRange = "DV HDR10", audioCodec = "TrueHD Atmos"),
+            ),
             ResumeEntry(WatchState(mediaType = "episode", idType = "tvdb", id = "305288", season = 4, episode = 3, title = "La traque", position = 1200, total = 3000), movie(11, "Stranger Things", 2016).copy(type = "series")),
             ResumeEntry(WatchState(mediaType = "movie", id = "1003", position = 5000, total = 10140), movie(3, "Interstellar", 2014)),
         ),
@@ -262,12 +208,54 @@ class ScreenshotTest {
         recent = titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i) },
         forYou = titles.take(6).mapIndexed { i, t -> TmdbItem(tmdbId = 5000L + i, title = "$t 2", posterUrl = "https://img/r$i", year = "2026") },
         upcoming = titles.take(5).mapIndexed { i, t -> CalendarEntry(id = "c$i", title = t, label = "2026", posterUrl = "https://img/u$i", airDate = "2026-11-0${i + 1}T00:00:00Z") },
+        // Rangée « En ce moment » : la file de l'écran Téléchargements, les candidats de l'écran Ce soir
+        queue = board().queue,
+        tonight = TonightLogic.candidates(
+            listOf(WatchState(mediaType = "movie", id = "1003", position = 5000, total = 10140, updatedAt = "2026-10-21T19:00:00")),
+            titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i).copy(runtime = 85 + i * 9) },
+            emptyList(),
+        ),
     )
 
     @Test
     fun accueil() {
+        // Thème par défaut : Cinéma
         captureRoboImage(shot("01-accueil")) {
-            ArrMadaTheme { HomeContent(homeState(), noAbsolute, {}, HomeActions()) }
+            ArrMadaTheme { HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas), now = evening) }
+        }
+    }
+
+    @Test
+    fun accueilClassique() {
+        // Thème Classique : l'accueil d'origine, plus la rangée « En ce moment »
+        captureRoboImage(shot("47-accueil-classique")) {
+            ArrMadaTheme(UiTheme.CLASSIC) { HomeContent(homeState(), noAbsolute, {}, HomeActions(), now = evening) }
+        }
+    }
+
+    @Test
+    fun accueilRail() {
+        // Thème Rail : menu latéral replié, carte « à la une », rangées avec titre sous les vignettes
+        captureRoboImage(shot("43-accueil-rail")) {
+            ArrMadaTheme(UiTheme.RAIL) { HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas), now = evening) }
+        }
+    }
+
+    @Test
+    fun accueilMosaique() {
+        // Thème Mosaïque : bonjour, grande tuile « Reprendre », tuiles « Ce soir » et « Téléchargements », affiches dessous
+        captureRoboImage(shot("45-accueil-mosaique")) {
+            ArrMadaTheme(UiTheme.MOSAIC) { HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas), now = evening) }
+        }
+    }
+
+    @Test
+    fun accueilCinemaTitreLong() {
+        // Titre très long : deux lignes au plus dans le héros, rien ne déborde sur les rangées
+        val long = "Le Seigneur des anneaux : La Communauté de l’anneau"
+        val state = homeState().let { it.copy(resume = listOf(it.resume.first().copy(item = movie(1, long, 2001))) + it.resume.drop(1), queue = emptyList()) }
+        captureRoboImage(shot("48-accueil-cinema-titre-long")) {
+            ArrMadaTheme { HomeContent(state, noAbsolute, {}, HomeActions(), now = evening) }
         }
     }
 
@@ -275,13 +263,46 @@ class ScreenshotTest {
     fun fiche() {
         // Film commencé, dans « Ma liste », avec bande-annonce : la rangée de
         // boutons défile au lieu d'écraser « Bande-annonce »
-        captureRoboImage(shot("02-fiche-film")) {
-            ArrMadaTheme {
+        ficheTheme("02-fiche-film", UiTheme.CINEMA)
+    }
+
+    @Test
+    fun ficheRail() {
+        ficheTheme("44-fiche-film-rail", UiTheme.RAIL)
+    }
+
+    @Test
+    fun ficheMosaique() {
+        ficheTheme("46-fiche-film-mosaique", UiTheme.MOSAIC)
+    }
+
+    @Test
+    fun ficheClassique() {
+        ficheTheme("49-fiche-film-classique", UiTheme.CLASSIC)
+    }
+
+    /** La même fiche (Dune commencé, dans « Ma liste », bande-annonce connue) dans le gabarit de [theme]. */
+    private fun ficheTheme(name: String, theme: UiTheme) {
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
                 MovieContent(
                     dune, play, noAbsolute, onPlay = { _, _ -> },
                     onTrailer = {},
                     extraActions = { fr.arrmada.app.ui.components.ArrButton("Dans ma liste", {}, leading = "✓") },
+                    now = evening,
                 )
+            }
+        }
+    }
+
+    @Test
+    fun reglagesTheme() {
+        // Réglages › Thème : une pastille par thème, ✓ sur l'actuel, sa description dessous
+        captureRoboImage(shot("51-reglages-theme")) {
+            ArrMadaTheme {
+                Column(Modifier.fillMaxSize().background(fr.arrmada.app.ui.theme.ArrColors.Night).padding(48.dp)) {
+                    fr.arrmada.app.ui.settings.ThemeSetting(current = UiTheme.CINEMA, touch = false, onPick = {})
+                }
             }
         }
     }
@@ -315,7 +336,7 @@ class ScreenshotTest {
             images = dune.images.copy(discart = "https://img/disc-dune"),
         )
         captureRoboImage(shot("15-fiche-film-bluray")) {
-            ArrMadaTheme { MovieContent(bluray, play, noAbsolute, onPlay = { _, _ -> }) }
+            ArrMadaTheme(UiTheme.CLASSIC) { MovieContent(bluray, play, noAbsolute, onPlay = { _, _ -> }) }
         }
     }
 
@@ -324,7 +345,7 @@ class ScreenshotTest {
         // Suivi par Radarr, pas encore téléchargé : boîtier transparent
         val missing = dune.copy(hasFile = false, file = null)
         captureRoboImage(shot("16-fiche-film-absent")) {
-            ArrMadaTheme { MovieContent(missing, null, noAbsolute, onPlay = { _, _ -> }) }
+            ArrMadaTheme(UiTheme.CLASSIC) { MovieContent(missing, null, noAbsolute, onPlay = { _, _ -> }) }
         }
     }
 
@@ -618,24 +639,6 @@ class ScreenshotTest {
         }
     }
 
-    private fun dashboard(): Dashboard {
-        val tb = 1024L * 1024 * 1024 * 1024
-        return Dashboard(
-            services = listOf("Radarr", "Sonarr", "SABnzbd", "Prowlarr", "Bazarr", "Jellyfin").map { DashService(it, it.lowercase(), true) } + DashService("qBittorrent", "qbittorrent", false),
-            stats = DashStats(movies = 3412, series = 186, episodes = 9120, totalSize = "42,1 To"),
-            disks = listOf(Disk("/mnt/user", 60 * tb, 13 * tb)),
-            downloads = listOf(DashDownload("Oppenheimer", 41.0, "00:38:00", "radarr"), DashDownload("Tenet", 12.0, null, "radarr")),
-            downloadsCount = 4,
-        )
-    }
-
-    @Test
-    fun tableauDeBord() {
-        captureRoboImage(shot("19-tableau-de-bord")) {
-            ArrMadaTheme { DashboardContent(dashboard(), titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i) }, evening, evening, noAbsolute, {}, {}, {}) }
-        }
-    }
-
     @Test
     fun intro() {
         captureRoboImage(shot("20-intro")) {
@@ -701,7 +704,7 @@ class ScreenshotTest {
     /** Écran [layout] + thème, comme MainActivity le fournit à l'appli. */
     @androidx.compose.runtime.Composable
     private fun OnScreen(layout: ScreenLayout, content: @androidx.compose.runtime.Composable () -> Unit) {
-        CompositionLocalProvider(LocalScreen provides layout) { ArrMadaTheme(content) }
+        CompositionLocalProvider(LocalScreen provides layout) { ArrMadaTheme(content = content) }
     }
 
     @Test
@@ -710,7 +713,7 @@ class ScreenshotTest {
         captureRoboImage(shot("30-telephone-accueil")) {
             OnScreen(phone) {
                 TouchShell(selected = "home", visible = true, onGo = {}) {
-                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false))
+                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false), now = evening)
                 }
             }
         }
@@ -732,16 +735,6 @@ class ScreenshotTest {
                 TouchShell(selected = "queue", visible = true, onGo = {}) {
                     DownloadsContent(board(), evening, speeds, noAbsolute, {}, {}, {}, {})
                 }
-            }
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
-    fun telephoneTableauDeBord() {
-        captureRoboImage(shot("33-telephone-tableau-de-bord")) {
-            OnScreen(phone) {
-                DashboardContent(dashboard(), titles.mapIndexed { i, t -> movie(i + 1, t, 2010 + i) }, evening, evening, noAbsolute, {}, {}, {})
             }
         }
     }
@@ -776,7 +769,7 @@ class ScreenshotTest {
         captureRoboImage(shot("36-tablette-accueil")) {
             OnScreen(tablet) {
                 TouchShell(selected = "home", visible = true, onGo = {}) {
-                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false))
+                    HomeContent(homeState(), noAbsolute, {}, HomeActions(viewer = thomas, showMenu = false), now = evening)
                 }
             }
         }

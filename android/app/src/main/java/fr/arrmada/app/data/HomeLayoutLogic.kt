@@ -10,13 +10,15 @@ package fr.arrmada.app.data
  *   « resume,watchlist,-recent,foryou,upcoming »
  * Lecture tolérante (comme un parseur de .conf) : un nom inconnu est
  * ignoré, une rangée absente (ajoutée dans une version plus récente) est
- * remise à la fin, visible.
+ * remise à la fin, visible. Exception : « En ce moment » (2.15), qui se
+ * glisse sous « Reprendre » pour que ses tuiles se voient dès l'ouverture.
  */
 object HomeLayoutLogic {
 
     /** Rangées de l'accueil : identifiant stocké, titre affiché. */
     enum class Row(val id: String, val label: String) {
         RESUME("resume", "Reprendre"),
+        NOW("now", "En ce moment"), // les tuiles « Ce soir » et « Téléchargements » (HomeTilesLogic)
         SAGAS("sagas", "Sagas à terminer"), // sagas commencées, pas finies (ADR-016)
         WATCHLIST("watchlist", "Ma liste"),
         RECENT("recent", "Ajouts récents"),
@@ -41,7 +43,13 @@ object HomeLayoutLogic {
             val row = Row.entries.firstOrNull { it.id == token.removePrefix(HIDDEN) } ?: return@forEach
             if (slots.none { it.row == row }) slots += Slot(row, visible = !hidden)
         }
-        // Rangées inconnues du réglage stocké : à la fin, visibles
+        // « En ce moment » absente d'un réglage d'avant la 2.15 : juste sous
+        // « Reprendre » si elle est affichée, sinon en tête
+        if (slots.none { it.row == Row.NOW }) {
+            val resume = slots.indexOfFirst { it.row == Row.RESUME && it.visible }
+            slots.add(if (resume >= 0) resume + 1 else 0, Slot(Row.NOW))
+        }
+        // Autres rangées inconnues du réglage stocké : à la fin, visibles
         Row.entries.filter { row -> slots.none { it.row == row } }.forEach { slots += Slot(it) }
         return slots
     }

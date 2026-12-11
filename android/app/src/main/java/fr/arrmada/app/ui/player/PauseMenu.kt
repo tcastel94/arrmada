@@ -828,7 +828,9 @@ private fun OptionChip(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(230.dp).height(66.dp).tapToClick(onClick),
+        // 260 dp : « Audiodescription · Dolby Digital · Stéréo » tient sur une ligne
+        // avec les polices des thèmes 2.15, plus larges que l'ancienne police condensée
+        modifier = modifier.width(260.dp).height(66.dp).tapToClick(onClick),
         shape = ClickableSurfaceDefaults.shape(CardShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
         colors = ClickableSurfaceDefaults.colors(

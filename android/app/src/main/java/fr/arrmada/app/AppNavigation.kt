@@ -27,7 +27,6 @@ import fr.arrmada.app.ui.profiles.ProfilesScreen
 import fr.arrmada.app.data.TonightLogic
 import fr.arrmada.app.notify.EventOverlays
 import fr.arrmada.app.ui.apps.AppsScreen
-import fr.arrmada.app.ui.board.DashboardScreen
 import fr.arrmada.app.ui.components.Motion
 import fr.arrmada.app.ui.downloads.DownloadsScreen
 import fr.arrmada.app.ui.home.TonightScreen
@@ -101,7 +100,6 @@ internal object Routes {
     const val PROFILES = "profiles" // « Qui regarde ? » (ADR-008)
     const val MORE = "more" // « Plus » (téléphone, tablette)
     const val DOWNLOADS = "downloads" // écran Téléchargements (file, « Pour ce soir »)
-    const val BOARD = "board" // tableau de bord
     const val APPS = "apps"
     const val TONIGHT = "tonight"
     const val MOVIE = "movie/{radarrId}?tmdb={tmdb}"
@@ -239,7 +237,6 @@ internal fun ArrMadaNavigation(app: ArrMadaApplication, searchRequests: MutableS
             "videos" -> nav.navigate(Routes.videos())
             "music" -> nav.navigate(Routes.MUSIC)
             "queue" -> nav.navigate(Routes.DOWNLOADS)
-            "board" -> nav.navigate(Routes.BOARD)
             "profiles" -> nav.navigate(Routes.PROFILES)
             "more" -> nav.navigate(Routes.MORE)
             "home" -> nav.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = false }; launchSingleTop = true }
@@ -276,7 +273,7 @@ internal fun ArrMadaNavigation(app: ArrMadaApplication, searchRequests: MutableS
         Routes.LIBRARY -> if (backStack?.arguments?.getString("type") == "series") "series" else "movies"
         Routes.SEARCH -> "search"
         Routes.DOWNLOADS -> "queue"
-        Routes.MORE, Routes.TONIGHT, Routes.DISCOVER, Routes.BOARD, Routes.SETTINGS, Routes.VIDEOS,
+        Routes.MORE, Routes.TONIGHT, Routes.DISCOVER, Routes.SETTINGS, Routes.VIDEOS,
         Routes.MUSIC, Routes.MUSIC_ARTIST, Routes.MUSIC_ALBUM, Routes.MUSIC_SEARCH, Routes.MUSIC_DOWNLOADS -> "more"
         else -> null
     }
@@ -662,9 +659,6 @@ internal fun ArrMadaNavigation(app: ArrMadaApplication, searchRequests: MutableS
                 onOpenMovie = { nav.navigate(Routes.movie(it.toString())) },
                 onOpenSeries = { nav.navigate(Routes.show(it.toString())) },
             )
-        }
-        composable(Routes.BOARD) {
-            DashboardScreen(app.repository, app.api::absolute, ::openItem, onDownloads = { nav.navigate(Routes.DOWNLOADS) })
         }
         composable(Routes.APPS) {
             AppsScreen()

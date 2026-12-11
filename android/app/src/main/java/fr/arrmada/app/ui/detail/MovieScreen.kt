@@ -1,22 +1,26 @@
 package fr.arrmada.app.ui.detail
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import fr.arrmada.app.data.PlayOnTv
-import fr.arrmada.app.data.WatchlistTarget
-import fr.arrmada.app.ui.components.WatchlistButton
-import fr.arrmada.app.ui.request.SendToTvDialog
-import androidx.compose.foundation.verticalScroll
-import fr.arrmada.app.ui.components.LocalScreen
-import fr.arrmada.app.ui.components.gutter
 import android.view.TextureView
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -24,54 +28,27 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import fr.arrmada.app.ui.components.Motion
-import kotlinx.coroutines.delay
-import okhttp3.OkHttpClient
-import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import coil.compose.AsyncImage
 import fr.arrmada.app.ArrMadaApplication
 import fr.arrmada.app.data.Api
-import fr.arrmada.app.data.CaseLogic
 import fr.arrmada.app.data.FileInfo
 import fr.arrmada.app.data.MovieDetail
 import fr.arrmada.app.data.PlayInfo
+import fr.arrmada.app.data.PlayOnTv
 import fr.arrmada.app.data.Repository
-import fr.arrmada.app.ui.components.ArrButton
-import fr.arrmada.app.ui.components.TechCard
-import fr.arrmada.app.data.TechSpecLogic
-import fr.arrmada.app.ui.components.Badge
-import fr.arrmada.app.ui.components.KenBurnsBackdrop
+import fr.arrmada.app.data.UiTheme
+import fr.arrmada.app.data.WatchlistTarget
+import fr.arrmada.app.ui.components.LocalScreen
 import fr.arrmada.app.ui.components.MessageScreen
-import fr.arrmada.app.ui.components.formatClock
-import fr.arrmada.app.ui.theme.ArrColors
+import fr.arrmada.app.ui.components.Motion
+import fr.arrmada.app.ui.components.WatchlistButton
+import fr.arrmada.app.ui.home.rememberNow
+import fr.arrmada.app.ui.request.SendToTvDialog
+import fr.arrmada.app.ui.theme.layoutTheme
+import java.time.LocalDateTime
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 /**
  * Fiche d'un film : fond, logo, notes, pastilles techniques (4K, HDR,
@@ -237,7 +214,14 @@ private fun TrailerVideo(url: String, http: OkHttpClient, onEnded: () -> Unit) {
     )
 }
 
-/** Affichage de la fiche (séparé du chargement pour les captures d'écran de test). */
+/**
+ * Affichage de la fiche (séparé du chargement pour les captures d'écran de
+ * test). Le gabarit dépend du thème ; les boutons et leurs règles sont les
+ * mêmes partout ([MovieActions]). Sur téléphone et tablette, c'est toujours
+ * le gabarit Classique ([layoutTheme]).
+ *
+ * [now] fige l'heure (tests) : elle sert à « fini vers 22:40 ».
+ */
 @Composable
 fun MovieContent(
     m: MovieDetail,
@@ -245,112 +229,34 @@ fun MovieContent(
     absolute: (String?) -> String?,
     onPlay: (movie: MovieDetail, startSeconds: Int) -> Unit,
     onDownload: (MovieDetail) -> Unit = {},
-    backdropVideo: (@Composable () -> Unit)? = null,
-    onSendToTv: (() -> Unit)? = null,
-    onTrailer: (() -> Unit)? = null,
+    backdropVideo: (@Composable () -> Unit)? = null, // bande-annonce en fond
+    onSendToTv: (() -> Unit)? = null, // téléphone / tablette : lancer la lecture sur une TV
+    onTrailer: (() -> Unit)? = null, // null : pas de bande-annonce connue
     onPerson: ((tmdbId: Long) -> Unit)? = null,
-    // Boutons en plus, après « Sur la TV » (« Ma liste »)
-    extraActions: @Composable () -> Unit = {},
-    traktRating: Int? = null, // ma note Trakt (1 à 10), null : pas notée ou profil sans Trakt
+    extraActions: @Composable () -> Unit = {}, // bouton « Ma liste »
+    traktRating: Int? = null, // ma note Trakt (1 à 10), celle du profil qui regarde
+    now: LocalDateTime? = null,
 ) {
-    val context = LocalContext.current
-    val playFocus = remember { FocusRequester() }
-    val resumeAt = play?.resume?.takeIf { !it.watched && it.position > 0 }?.position
-    val playable = play?.status == "ok"
-
-    KenBurnsBackdrop(url = absolute(m.images.fanart ?: m.images.landscape), video = backdropVideo) {
-        // Boîtier + disque, colonne de droite (comme l'add-on) ; pas sur un écran étroit
-        val wide = LocalScreen.current.wide
-        if (wide) {
-            DiscCase(
-                format = CaseLogic.format(m.hasFile, m.file),
-                poster = absolute(m.images.poster),
-                discart = absolute(m.images.discart),
-                title = m.title,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 46.dp, end = 40.dp),
-            )
-        }
-        // Texte et boutons à gauche : la place du disque sorti est laissée libre
-        // La page défile : au doigt, et à la TV quand le focus descend dans la distribution (CastRow)
-        val pageScroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(start = gutter, top = 36.dp, end = if (wide) 360.dp else gutter, bottom = 24.dp)) {
-            // ── Logo ou titre ──
-            val logo = absolute(m.images.bestLogo)
-            if (logo != null) {
-                AsyncImage(
-                    model = logo,
-                    contentDescription = m.title,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.CenterStart,
-                    modifier = Modifier.heightIn(max = 80.dp).widthIn(max = 340.dp),
-                )
-            } else {
-                Text(m.title, style = MaterialTheme.typography.displayMedium)
-            }
-
-            // ── Méta, notes, pastilles ──
-            Text(
-                listOfNotNull(
-                    m.year?.toString(),
-                    m.runtime?.let { "${it / 60} h ${"%02d".format(it % 60)}" },
-                    m.certification?.takeIf { it.isNotBlank() },
-                    m.genres.take(3).joinToString(", ").ifBlank { null },
-                ).joinToString("  ·  "),
-                style = MaterialTheme.typography.labelLarge,
-                color = ArrColors.TextSecondary,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                // IMDb d'abord (la plus fiable), TMDB seulement sans IMDb, puis la critique.
-                // La technique (4K, Atmos…) est dans la carte sous les boutons.
-                fr.arrmada.app.data.RatingLogic.detailBadges(m.ratings).forEach { Badge(it) }
-                fr.arrmada.app.data.TraktLogic.badge(traktRating)?.let { Badge(it, highlight = true) }
-            }
-
-            Text(
-                m.overview.orEmpty(),
-                style = MaterialTheme.typography.bodyLarge,
-                color = ArrColors.TextSecondary,
-                maxLines = 5,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 560.dp).padding(top = 12.dp),
-            )
-
-            // ── Actions ── La rangée défile (au doigt, ou en suivant le focus à
-            // la télécommande) plutôt que d'écraser les derniers boutons : à la TV,
-            // « Reprendre à… » + « Depuis le début » + « Dans ma liste » ne
-            // laissaient presque plus de place à « Bande-annonce »
-            Row(
-                Modifier.padding(top = 18.dp).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val notReady = { Toast.makeText(context, play?.reason ?: "Lecture impossible : Jellyfin ne répond pas", Toast.LENGTH_LONG).show() }
-                if (resumeAt != null) {
-                    ArrButton("Reprendre à ${formatClock(resumeAt.toLong())}", { if (playable) onPlay(m, resumeAt) else notReady() }, primary = true, leading = "▶", modifier = Modifier.focusRequester(playFocus))
-                    ArrButton("Depuis le début", { if (playable) onPlay(m, 0) else notReady() })
-                } else if (m.hasFile) {
-                    ArrButton("Lire", { if (playable) onPlay(m, 0) else notReady() }, primary = true, leading = "▶", modifier = Modifier.focusRequester(playFocus))
-                } else {
-                    // Suivi par Radarr mais pas encore sur le disque
-                    ArrButton("Télécharger", { onDownload(m) }, primary = true, modifier = Modifier.focusRequester(playFocus))
-                }
-                if (onTrailer != null) ArrButton("Bande-annonce", onTrailer, leading = "🎬")
-                if (onSendToTv != null && playable) ArrButton("Sur la TV", onSendToTv, leading = "📺")
-                extraActions()
-            }
-            if (play != null && !playable) {
-                Text(play?.reason ?: "", style = MaterialTheme.typography.labelMedium, color = ArrColors.Warning, modifier = Modifier.padding(top = 8.dp))
-            }
-
-            // ── Carte technique : Vidéo, Audio, Sous-titres (rien si le fichier n'est pas analysé) ──
-            val spec = TechSpecLogic.lines(m.file, m.subtitles.flatMap { it.subtitles })
-            if (spec.isNotEmpty()) TechCard(spec, Modifier.padding(top = 16.dp))
-
-            // ── Distribution ── OK sur un acteur : sa filmographie (comme la web app)
-            CastRow(m.cast, pageScroll, onPerson, Modifier.padding(top = 22.dp), endPadding = gutter)
-        }
+    val view = MovieView(
+        m = m,
+        play = play,
+        absolute = absolute,
+        onPlay = onPlay,
+        onDownload = onDownload,
+        backdropVideo = backdropVideo,
+        onSendToTv = onSendToTv,
+        onTrailer = onTrailer,
+        onPerson = onPerson,
+        extraActions = extraActions,
+        traktRating = traktRating,
+        now = rememberNow(now),
+    )
+    when (layoutTheme()) {
+        UiTheme.CLASSIC -> MovieClassic(view)
+        UiTheme.CINEMA -> MovieCinema(view)
+        UiTheme.RAIL -> MovieRail(view)
+        UiTheme.MOSAIC -> MovieMosaic(view)
     }
-    LaunchedEffect(m.id) { runCatching { playFocus.requestFocus() } }
 }
 
 /** Pastilles « 4K », « Dolby Vision », « Atmos »… lues dans le fichier (menu pause, lecteur). */
