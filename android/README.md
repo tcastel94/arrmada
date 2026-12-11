@@ -22,7 +22,7 @@ sont expliqués dans l'[ADR-007](../docs/adr/007-appli-android-native.md).
 | **Rechercher** | Au clavier ou **à la voix** (bouton *Dicter*, ou touche recherche / micro de la télécommande quand elle arrive jusqu'à l'appli) : *Dans la médiathèque*, *Aussi dans Radarr / Sonarr*, *À demander* |
 | **Télécharger** | La feuille de l'add-on : un film en un bouton ; une série en entier, une saison ou des épisodes cochés ; **Pour ce soir** (passe devant les autres téléchargements). Le bouton dit ce qui part (« Télécharger S02E05 », « Télécharger 3 épisodes ») |
 | **Fiche film** | Logo, notes TMDB / IMDb / Rotten Tomatoes, **carte technique** (Vidéo : 2160p · Dolby Vision · HEVC ; Audio : TrueHD Atmos · 7.1 · langues ; Sous-titres), résumé (en français, TMDB), *Reprendre à…* / *Depuis le début*, **bande-annonce** (fichier du NAS en plein écran, sinon YouTube, en français d'abord), **distribution : OK sur un acteur ouvre sa filmographie** (films de la médiathèque, films à télécharger). À droite, le **boîtier de l'add-on** (Blu-ray bleu, 4K ULTRA HD noir, DVD, transparent si le fichier n'est pas là) et son **disque qui sort en roulant** puis tourne (rond imprimé fanart.tv, sinon l'affiche en anneau) |
-| **Lecteur** | Fichier d'origine **sans transcodage**, son HD envoyé tel quel à l'ampli (passthrough). **Langues d'office** : titre étranger avec sous-titres FR → VO + sous-titres français ; film français → VF + sous-titres « forcés » (dialogues étrangers). Un changement de piste (VF, sous-titres coupés…) est **retenu pour la série et le profil** et repris à l'épisode suivant. Gauche / droite : −10 s / +30 s. Position enregistrée toutes les 30 s, en pause et en quittant ; « vu » à 90 %. Préréglage Yamaha de la pièce au lancement. Formats qu'ExoPlayer n'ouvre pas (**.m2ts** de Blu-ray, **.iso**…) : Jellyfin change le conteneur à la volée (**remux**, image intacte), automatiquement **Passer l'intro / le récap** (chapitres nommés du fichier, sinon marqueurs Jellyfin), carte **Épisode suivant dans 10 s** au générique de fin (ou 30 s avant la fin) puis enchaînement |
+| **Lecteur** | Fichier d'origine **sans transcodage**, son HD envoyé tel quel à l'ampli (passthrough). **Langues d'office** : titre étranger avec sous-titres FR → VO + sous-titres français ; film français → VF + sous-titres « forcés » (dialogues étrangers). Un changement de piste (VF, sous-titres coupés…) est **retenu pour la série et le profil** et repris à l'épisode suivant. Gauche / droite : −10 s / +30 s. Position enregistrée toutes les 30 s, en pause et en quittant ; « vu » à 90 %. Préréglage Yamaha de la pièce au lancement. Formats qu'ExoPlayer n'ouvre pas (**.m2ts** de Blu-ray, **.iso**…) : Jellyfin change le conteneur à la volée (**remux**, image intacte), automatiquement **Passer l'intro / le récap** (chapitres nommés du fichier, sinon marqueurs Jellyfin), carte **Épisode suivant dans 10 s** au générique de fin (ou 30 s avant la fin) puis enchaînement (l'ampli n'est pas re-réglé : le volume choisi à la télécommande reste). **Erreur en cours de titre** : le lecteur se relance seul au même endroit, et tient un [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) |
 | **Menu pause** (façon Apple TV) | Image figée visible, logo, barre de lecture fine avec repères de chapitres, **heure de fin** et temps restant, onglets **Chapitres** (vignettes : image du chapitre, sinon aperçu trickplay ; saut direct), **Infos**, **Distribution**, **Sous-titres** (pistes nommées : langue, forcés, format), et un bouton **Audio** qui ouvre les **Réglages audio** : **son conseillé** selon le film et les enceintes de la pièce (salon 5.1, salle de cinéma 7.2.2, TV sans ampli) avec **décodage auto**, piste audio (Dolby TrueHD, DTS-HD, 7.1, « non lisible ici »), ampli : programme sonore, volume, **voix plus claires**, **mode nuit**, **basses** (Extra Bass, niveau du caisson) |
 | **Téléchargements** | Cartes **Pour ce soir** (« Prêt vers 21:02 », étapes jusqu'à *Prêt à regarder*) et file Radarr / Sonarr (état, %, reste, débit). OK : **Débloquer**, Passer en tête, Pause / Reprendre, Relancer la recherche, Fiche, Annuler ma demande. *Pause sauf ce soir*, *Tout reprendre* |
 | **Bulles et annonces** | Bulles en bas à droite (importé sur le NAS, téléchargement lancé, import bloqué), retenues pendant un film puis résumées (« Pendant ta séance »). Pop-up **Prêt à regarder** (Regarder / Plus tard), alerte **caméra** avec photo, **Lire sur la TV** depuis la web app |
@@ -315,13 +315,66 @@ autre clé**.
 | *Aucune TV appairée* dans « Lire sur une TV » | Aucune TV (appli ou Kodi) appairée, ou seulement des téléphones | Appairer la TV ; les téléphones / tablettes ne sont pas proposés |
 | *Cette TV n'est plus appairée* | TV supprimée dans la web app | L'appli revient seule à l'écran d'appairage |
 | *Film absent de Jellyfin* / *Jellyfin non configuré* | Titre non scanné par Jellyfin, ou Jellyfin pas déclaré | Lancer un scan Jellyfin ; déclarer Jellyfin dans ArrMada |
-| *Sortie audio impossible* | Format refusé par l'ampli en passthrough | Choisir une autre piste dans le menu pause (onglet Audio) ; vérifier le réglage « Format audio surround » |
+| Bulle *Accroc de lecture : reprise au même endroit*, *Sortie son perdue : reprise…* ou *Passage illisible : saut de 5 s* | Le décodeur ou la sortie son a lâché en cours de titre ; depuis la 2.14 le lecteur se relance seul au même endroit (jusqu'à 6 fois en 5 minutes) | Rien à faire si la lecture repart. Si ça revient souvent : lire le [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) |
+| Bulle *Son décodé par l'appli* | Le décodeur audio d'Android a refusé la piste ; l'appli la décode elle-même (FFmpeg), en stéréo ou multicanal PCM | Normal. Si le son est absent après cette bulle, c'est un bug : envoyer le journal de lecture |
+| *Sortie son impossible : l'ampli ou la TV n'accepte pas ce son, ou la liaison HDMI s'est interrompue* | Après 2 ou 3 reprises, la sortie son ne s'ouvre toujours pas : format refusé par l'ampli en passthrough, ou ampli / TV qui a coupé le HDMI (veille, changement d'entrée) | Vérifier que l'ampli est allumé sur la bonne entrée ; choisir une autre piste dans le menu pause (onglet Audio) ; vérifier le réglage « Format audio surround ». Le journal de lecture dit ce que la liaison HDMI annonçait |
+| Plus de son ou plus d'image, sans message | Cas non prévu | Noter l'heure, puis lire le [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) : il dit quelle piste était lue, par quel décodeur, et ce que la sortie son a fait |
 | Piste « non lisible ici » | Ni passthrough ni décodeur pour ce format sur cet appareil | Choisir une autre piste |
 | Pas de vignettes dans *Chapitres* | Jellyfin n'a pas extrait les images | Cocher « Extraire les images des chapitres » dans Jellyfin, relancer le scan |
 | Sous-titres ASS simplifiés | ExoPlayer ne gère pas les effets ASS avancés | Limite connue (ADR-007) |
 | Message *Format m2ts : conversion par Jellyfin…* | Fichier que la TV ne lit pas directement (Blu-ray .m2ts, .iso) | Normal : Jellyfin le remuxe (image intacte ; son TrueHD / DTS converti en Dolby Digital Plus 5.1). Démarrage de 2 à 5 s |
 | Image **violette / verte** (films 4K) | Dolby Vision **profil 5** (sans image de secours HDR10) sur un écran qui n'annonce pas le Dolby Vision | Automatique depuis 2.10.2 : Jellyfin convertit en SDR (message *image convertie en SDR*). Vérifier *Réglages › Écran* : sur la Shield, activer *Écran et son › Réglages avancés d'affichage › Faire correspondre la plage dynamique du contenu* (et le Dolby Vision) si la TV le gère. Côté Jellyfin : *Lecture › Transcodage* avec accélération matérielle et **mappage tonal** activés. Sinon, préférer une version HDR10 (format TRaSH « DV (w/o HDR fallback) » à score négatif) |
-| *Lecture interrompue* + code (`ERROR_CODE_…`, `fichier .xxx`) | Format que ni la TV ni le remux ne passent | Envoyer le message : le code et l'extension disent ce qui coince |
+| *Lecture interrompue* + code (`ERROR_CODE_…`, `piste audio/…`, `fichier .xxx`) | Plus rien à tenter : format que ni la TV ni le remux ne passent, ou panne qui revient malgré les reprises | Le message dit si c'est le son ou l'image ; le détail est dans le [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) |
+
+### Journal de lecture (son ou image qui lâche)
+
+Depuis la 2.14, le lecteur tient un journal de chaque lecture (pistes du
+fichier, décodeurs ouverts, sortie son, erreurs, reprises tentées) et
+l'envoie au serveur : à chaque erreur, à chaque reprise réussie, et à la fin
+du titre. C'est l'équivalent d'un `journalctl` du lecteur, sans brancher de
+câble sur la TV. Il faut un serveur ArrMada à jour (un serveur plus ancien
+ignore le journal, la lecture n'est pas gênée).
+
+Trois endroits où le lire :
+
+1. **Web app › Journal d'activité › Lectures** : une ligne par accroc
+   (*Accroc de lecture, reprise tentée*, *Lecture repartie*, *Lecture
+   interrompue*, *Fin de lecture avec accrocs*), avec le titre, la TV et la
+   position. Une lecture sans accroc n'y laisse rien.
+2. **Un fichier par jour et par appareil** sur le NAS (les 30 plus récents
+   sont gardés), avec toutes les lignes, même pour une lecture sans accroc :
+
+   ```bash
+   ls -lt /mnt/user/appdata/arrmada/data/player-logs/
+   ```
+
+   ```bash
+   less "$(ls -t /mnt/user/appdata/arrmada/data/player-logs/*.log | head -1)"
+   ```
+
+3. **Les journaux du conteneur** (une ligne de résumé par rapport) :
+
+   ```bash
+   docker logs arrmada 2>&1 | grep player-log
+   ```
+
+Dans le fichier, chaque rapport commence par une ligne datée (heure du
+serveur) : `[a1b2c3d4] ERREUR — titre — détail — à 12:05`. Le code entre
+crochets est le même pour tous les rapports d'une même lecture. Dessous, les
+lignes de la TV : `+01:23.4 [12:05] texte` (temps écoulé depuis le lancement
+du titre, puis position dans le titre).
+
+| Ligne | Ce qu'elle dit |
+|---|---|
+| `sortie son : 8 canaux en PCM ; transmis tels quels à l'ampli : Dolby Digital, DTS…` | Ce que la liaison HDMI annonce au lancement. Si la liste change d'une lecture à l'autre, c'est la liaison HDMI qui bouge (ampli en veille, entrée changée), pas le fichier |
+| `lancement : enchaîné après un autre titre, attente du lecteur précédent : 430 ms` | Épisode suivant : le lecteur a attendu que le précédent rende décodeur et sortie son |
+| `piste son : … → LUE, décodable` | La piste lue et ce que l'appareil en dit. `AU-DELÀ de ce que l'appareil annonce` ou `format NON géré` : le fichier dépasse l'appareil (ex. H.264 10 bits de certains mangas) |
+| `ATTENTION : le fichier a du son mais aucune piste audio n'est lue` | Silence garanti : aucune piste audio n'est décodable ici |
+| `décodeur son ouvert : …` / `sortie son ouverte : PCM 16 bits (décodé par l'appareil)…` | Qui décode (`c2.…` ou `OMX.…` : Android ; `ffmpeg…` : l'appli) et sous quelle forme le son part vers l'ampli |
+| `trou dans le son : sortie restée 900 ms sans données` | Le son a manqué de données (réseau, disque du NAS qui se réveille, décodeur trop lent) |
+| `ERREUR ERROR_CODE_… : … ← …` | L'erreur et ses causes, avec le moteur (son ou image) et le format en cause |
+| `décision : …` | Ce que l'appli a tenté : relance au même endroit, son confié à FFmpeg, saut d'un passage illisible, conversion par Jellyfin, abandon |
+| `ampli : …` | Préréglage ou programme sonore envoyé à l'ampli (ou non renvoyé pour un épisode enchaîné) |
 
 ## Organisation du code
 
@@ -351,7 +404,9 @@ android/
     │       ├── home/               # accueil, grilles Films / Séries, Découvrir
     │       ├── detail/             # fiche film (boîtier + disque animé), écran Série
     │       ├── request/            # recherche (et dictée), feuille Télécharger
-    │       └── player/             # lecteur ExoPlayer, menu pause, pistes
+    │       └── player/             # lecteur ExoPlayer, menu pause, pistes ; reprise après
+    │                               #   erreur (StreamSwitcher), journal de lecture (PlaybackJournal),
+    │                               #   un seul lecteur à la fois (PlayerGate)
     └── test/                       # tests JVM + captures d'écran (Robolectric)
 ```
 

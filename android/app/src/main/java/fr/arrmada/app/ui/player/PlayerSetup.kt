@@ -11,11 +11,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import fr.arrmada.app.ArrMadaApplication
@@ -25,11 +27,37 @@ import fr.arrmada.app.ArrMadaApplication
 // tablette, passage en plein écran à l'horizontale. Appelés par PlayerSurface.
 
 /**
+ * Interrupteur « son décodé par l'appli » d'une lecture.
+ *
+ * Le lecteur a deux moteurs pour le son : les décodeurs d'Android (les seuls
+ * à pouvoir transmettre un son tel quel à l'ampli) et FFmpeg, embarqué dans
+ * l'appli, plus tolérant avec les fichiers abîmés. Media3 confie chaque piste
+ * au premier moteur qui dit savoir la lire : toujours celui d'Android, même
+ * quand son décodeur vient de planter sur ce fichier.
+ *
+ * [softwareOnly] à vrai : les décodeurs audio d'Android sont cachés au
+ * lecteur (createPlayer), qui confie alors la piste à FFmpeg à la prochaine
+ * préparation du flux. Le son transmis tel quel à l'ampli n'est pas
+ * concerné : il ne passe par aucun décodeur.
+ *
+ * Avant, le secours « éteignait » le moteur d'Android : la piste lui restait
+ * pourtant attribuée, et la lecture continuait sans aucun son.
+ *
+ * Lu depuis le fil de lecture de Media3, écrit depuis celui de l'écran :
+ * d'où `@Volatile` (la valeur écrite est vue tout de suite par l'autre fil).
+ */
+internal class AudioDecoderSwitch {
+    @Volatile
+    var softwareOnly = false
+}
+
+/**
  * Crée le lecteur ExoPlayer d'une lecture (appelé une fois, avec `remember`).
  * Il démarre seul dès qu'un flux lui est donné (PlayerSurface, par load()).
+ * [audioSwitch] : secours « son décodé par l'appli » (StreamSwitcher).
  */
 @OptIn(UnstableApi::class)
-internal fun createPlayer(context: Context, app: ArrMadaApplication): ExoPlayer {
+internal fun createPlayer(context: Context, app: ArrMadaApplication, audioSwitch: AudioDecoderSwitch): ExoPlayer {
     val trackSelector = DefaultTrackSelector(context).apply {
         setParameters(
             buildUponParameters()
@@ -46,6 +74,16 @@ internal fun createPlayer(context: Context, app: ArrMadaApplication): ExoPlayer 
     val renderers = DefaultRenderersFactory(context)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true) // autre décodeur Android si le premier ne démarre pas
+        // Liste des décodeurs d'Android pour un format : la liste habituelle,
+        // sauf pour le son quand le secours FFmpeg est demandé (aucun : la
+        // piste va alors au moteur suivant, FFmpeg)
+        .setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            if (audioSwitch.softwareOnly && MimeTypes.isAudio(mimeType)) {
+                emptyList()
+            } else {
+                MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            }
+        }
     // Flux et sous-titres passent par OkHttp (jeton d'appareil) ; DefaultDataSource
     // lit en plus les fichiers de l'appli : les pistes texte reçues en avance de
     // Jellyfin (LateSubtitleFetcher) sont posées à côté du flux depuis le disque

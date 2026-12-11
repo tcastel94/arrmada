@@ -12,15 +12,14 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import fr.arrmada.app.ArrMadaApplication
 import fr.arrmada.app.data.DefaultQuality
 import fr.arrmada.app.data.DolbyVisionLogic
 import fr.arrmada.app.data.HlsAudioLogic
 import fr.arrmada.app.data.LateSubtitleLogic
 import fr.arrmada.app.data.PlayInfo
+import fr.arrmada.app.data.PlaybackRecoveryLogic
 import fr.arrmada.app.data.Quality
 import fr.arrmada.app.data.QualityLogic
 import fr.arrmada.app.data.Repository
@@ -29,6 +28,7 @@ import fr.arrmada.app.data.TrackPreference
 import fr.arrmada.app.data.VideoRescueLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,9 +42,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * « Passer en 1080p ? », erreur affichée) et le lecteur l'appelle :
  *  - [load] charge un flux à une position, sous-titres posés à côté compris ;
  *  - [setQuality] et [setHlsAudio] : menu pause › Qualité, panneau Audio ;
- *  - [onTracksChanged], [checkVideo], [onBuffering], [onPlayerError] : ce
- *    que le lecteur signale (nouvelles pistes, attente, erreur), avec les
- *    reprises automatiques (remux, SDR, image réencodée, son par FFmpeg).
+ *  - [onTracksChanged], [checkVideo], [checkAudio], [onBuffering], [onReady],
+ *    [onPlayerError] : ce que le lecteur signale (nouvelles pistes, attente,
+ *    image prête, erreur), avec les reprises automatiques : relance au même
+ *    endroit ou saut d'un passage abîmé (PlaybackRecoveryLogic), son par
+ *    FFmpeg, puis les secours de format (image réencodée, remux, SDR).
+ *
+ * Tout ce qu'il décide est noté dans le journal de lecture (PlaybackJournal).
  *
  * Une instance par lecture (créée avec `remember` dans PlayerSurface).
  */
@@ -67,6 +71,8 @@ internal class StreamSwitcher(
     initialHlsAudio: Int?,
     sdrAtStart: Boolean,
     private val screenDolbyVision: Boolean,
+    private val audioSwitch: AudioDecoderSwitch, // secours « son décodé par l'appli » (PlayerSetup.kt)
+    private val journal: PlaybackJournal,
 ) {
     var playbackError by mutableStateOf<String?>(null)
     var remuxed by mutableStateOf(info.mode == "remux" || startQuality != Quality.ORIGINAL) // flux converti par Jellyfin
@@ -94,7 +100,17 @@ internal class StreamSwitcher(
     // Pistes texte extraites par Jellyfin, qui peuvent répondre dans des minutes :
     // lateLoad : l'attente en cours pour le flux lu (LateSubtitleFetcher)
     var lateLoad by mutableStateOf<Job?>(null)
-    var softwareAudio by mutableStateOf(false) // son décodé par FFmpeg (secours)
+    var softwareAudio by mutableStateOf(false) // son décodé par FFmpeg (secours), essayé une fois par titre
+    // FFmpeg vient d'être demandé : à vérifier au prochain jeu de pistes (checkAudio)
+    private var softwareAudioPending = false
+
+    // ── Reprises après une erreur du lecteur (PlaybackRecoveryLogic) ──
+    // Le titre a déjà affiché une image : une erreur est alors un accroc de
+    // parcours (reprise sur place), plus un fichier que l'appareil ne sait pas lire
+    private var everReady = false
+    private var attempts = emptyList<PlaybackRecoveryLogic.Attempt>() // reprises déjà tentées
+    private var recovering = false // une reprise est en cours : dite « repartie » à la prochaine image
+    private var recovery: Job? = null // la relance en attente (délai avant de relancer)
 
     /**
      * Recharge le flux [url] (remux, SDR, 1080p, nouveaux sous-titres) à la
@@ -123,10 +139,14 @@ internal class StreamSwitcher(
         source = url to hls
         val subs = StreamSwitchLogic.sideloaded(hls, subtitles.sideSubs, info.embeddedSubtitles)
         val target = app.api.baseUrl + HlsAudioLogic.withAudio(url, hlsAudio)
-        // L'attente de pistes lancée pour le flux précédent ne vaut plus
+        // L'attente de pistes lancée pour le flux précédent ne vaut plus,
+        // ni une relance en attente après une erreur : ce chargement la remplace
         lateLoad?.cancel()
         lateLoad = null
         lateSubtitles.cancel()
+        recovery?.cancel()
+        recovery = null
+        journal.note("flux chargé : " + (if (hls) "converti par Jellyfin (${quality.name})" else "fichier d'origine, lecture directe"), at)
 
         /** Charge le flux à [position] avec les sous-titres disponibles maintenant (reçus : depuis le disque). */
         fun post(position: Long) {
@@ -353,38 +373,142 @@ internal class StreamSwitcher(
         }
     }
 
-    /** Erreur du lecteur : reprise automatique si possible, sinon message ([playbackError]). */
+    /**
+     * Image prête (première image, ou reprise après une attente). Le titre a
+     * démarré : une erreur sera désormais reprise sur place. Si une reprise
+     * était en cours, elle a réussi : c'est dit au journal.
+     */
+    fun onReady() {
+        readyOnce = true
+        everReady = true
+        if (recovering) {
+            recovering = false
+            journal.note("lecture repartie", player.currentPosition)
+            journal.report("recovered", "Lecture repartie après une erreur", player.currentPosition)
+        }
+    }
+
+    /**
+     * Secours FFmpeg demandé (onPlayerError) : au jeu de pistes suivant, la
+     * piste audio est-elle bien lue ? Oui : on le dit. Non : FFmpeg ne connaît
+     * pas ce format, la lecture serait muette ; les décodeurs d'Android
+     * reprennent la main (une erreur suivante sera reprise sur place).
+     */
+    fun checkAudio(newTracks: Tracks) {
+        if (!softwareAudioPending) return
+        val audio = newTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audio.isEmpty()) return // pistes pas encore connues (flux en cours d'ouverture)
+        softwareAudioPending = false
+        if (audio.any { it.isSelected }) {
+            journal.note("secours son : FFmpeg lit la piste")
+            Toast.makeText(context, "Son décodé par l’appli (format audio mal géré par Android)", Toast.LENGTH_LONG).show()
+            return
+        }
+        journal.incident("secours son : FFmpeg ne lit pas ce format, retour aux décodeurs d'Android")
+        audioSwitch.softwareOnly = false
+        // Arrêt puis préparation : le lecteur rechoisit ses pistes, au même endroit
+        val at = player.currentPosition
+        player.stop()
+        resume(at, 0)
+    }
+
+    /**
+     * Relance la lecture à [at], après [waitMs]. Une erreur laisse le lecteur
+     * à l'arrêt, sur le même flux : il suffit de le préparer à nouveau. L'état
+     * lecture / pause n'est pas touché (une erreur pendant le menu pause ne
+     * relance pas le film derrière le menu).
+     */
+    private fun resume(at: Long, waitMs: Long) {
+        recovering = true
+        recovery?.cancel()
+        recovery = uiScope.launch {
+            if (waitMs > 0) delay(waitMs)
+            // Ce chargement remplit la mémoire tampon : ce n'est pas une coupure réseau
+            readyOnce = false
+            lastSeekAt = System.currentTimeMillis()
+            player.seekTo(at)
+            player.prepare()
+        }
+    }
+
+    /**
+     * Erreur du lecteur. D'abord la reprise sur place (PlaybackRecoveryLogic) :
+     * son confié à FFmpeg, relance au même endroit, saut d'un passage abîmé.
+     * Quand il n'y a plus rien à tenter sur place : les secours de format
+     * ([escalate]), puis le message ([playbackError]).
+     */
     fun onPlayerError(e: PlaybackException) {
-        // Décodeur audio d'Android en échec (ex. MP3 d'un vieil .avi, dont
-        // les blocs ne tombent pas sur les trames) : on le met de côté et
-        // FFmpeg, plus tolérant, reprend le son là où on en était.
-        if (!softwareAudio && audioDecoderFailed(e)) {
-            val audio = (0 until player.rendererCount).filter { player.getRendererType(it) == C.TRACK_TYPE_AUDIO }
-            val selector = player.trackSelector as? DefaultTrackSelector
-            if (audio.size > 1 && selector != null) {
+        val now = System.currentTimeMillis()
+        val at = player.currentPosition.takeIf { it > 0 } ?: (request.startSeconds * 1000L)
+        val kind = recoveryKind(e)
+        // FFmpeg est là si le lecteur a un second moteur pour le son (PlayerSetup.kt)
+        val ffmpeg = (0 until player.rendererCount).count { player.getRendererType(it) == C.TRACK_TYPE_AUDIO } > 1
+        val here = PlaybackRecoveryLogic.sameSpot(attempts, now, at)
+        val action = PlaybackRecoveryLogic.decide(kind, everReady, ffmpeg && !softwareAudio, attempts, now, at)
+        when (action) {
+            // Décodeur audio d'Android en échec (ex. MP3 d'un vieil .avi, dont les
+            // blocs ne tombent pas sur les trames) : FFmpeg, plus tolérant, reprend
+            // le son là où on en était. Vérifié au prochain jeu de pistes (checkAudio).
+            PlaybackRecoveryLogic.Action.SOFTWARE_AUDIO -> {
                 softwareAudio = true
-                val at = player.currentPosition.takeIf { it > 0 } ?: (request.startSeconds * 1000L)
-                selector.setParameters(selector.buildUponParameters().setRendererDisabled(audio.first(), true))
-                player.prepare()
-                player.seekTo(at)
-                player.play()
-                Toast.makeText(context, "Son décodé par l’appli (format audio mal géré par Android)", Toast.LENGTH_LONG).show()
+                softwareAudioPending = true
+                audioSwitch.softwareOnly = true
+                journal.note("décision : son confié à FFmpeg (décodeur de l'appli), au même endroit", at)
+                journal.report("error", "${e.errorCodeName} : son confié au décodeur de l’appli", at)
+                resume(at, 0)
                 return
             }
+            PlaybackRecoveryLogic.Action.RETRY -> {
+                attempts = attempts + PlaybackRecoveryLogic.Attempt(now, at)
+                val wait = PlaybackRecoveryLogic.delayMs(kind, here)
+                journal.note("décision : relance au même endroit dans $wait ms (tentative ${here + 1} ici, panne ${kind.name})", at)
+                journal.report("error", "${e.errorCodeName} : relance au même endroit", at)
+                PlaybackRecoveryLogic.message(kind, action)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                resume(at, wait)
+                return
+            }
+            PlaybackRecoveryLogic.Action.SKIP_AHEAD -> {
+                val skip = PlaybackRecoveryLogic.skipMs(here)
+                val target = PlaybackRecoveryLogic.skipTarget(at, skip, player.duration.coerceAtLeast(0))
+                if (target != null) {
+                    attempts = attempts + PlaybackRecoveryLogic.Attempt(now, at)
+                    journal.note("décision : passage illisible, saut de ${skip / 1000} s (panne ${kind.name})", at)
+                    journal.report("error", "${e.errorCodeName} : passage illisible, saut de ${skip / 1000} s", at)
+                    PlaybackRecoveryLogic.message(kind, action, skip)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                    resume(target, PlaybackRecoveryLogic.delayMs(kind, 0))
+                    return
+                }
+                // Le saut dépasserait la fin du titre : plus rien à lire après ce passage
+            }
+            PlaybackRecoveryLogic.Action.ESCALATE -> Unit
         }
+        escalate(e, at)
+    }
+
+    /**
+     * Plus rien à tenter sur place : les secours de format, dans l'ordre
+     * (image réencodée par Jellyfin, remux), puis le message d'erreur.
+     */
+    private fun escalate(e: PlaybackException, at: Long) {
+        recovering = false
         // Décodeur vidéo en échec (format au-delà de ce que l'appareil sait
         // faire, décodeur qui plante) : le remux garderait la même image,
         // Jellyfin la réencode, là où on en était
-        if (videoDecoderFailed(e) && rescuePicture((e as? ExoPlaybackException)?.rendererFormat?.sampleMimeType)) return
+        if (videoDecoderFailed(e) && rescuePicture(rendererMime(e))) {
+            journal.note("décision : image réencodée par Jellyfin (${quality.name})", at)
+            journal.report("error", "${e.errorCodeName} : image réencodée par Jellyfin", at)
+            return
+        }
         // Fichier illisible en direct : on retente une fois en remux,
         // là où on en était
         if (!remuxed && info.remuxStream.isNotBlank() && remuxRetry(e.errorCode, info.container)) {
             remuxed = true
             originalSource = info.remuxStream to true // « Original » = ce remux désormais
-            val at = player.currentPosition.takeIf { it > 0 } ?: (request.startSeconds * 1000L)
             load(info.remuxStream, hls = true, at = at)
             player.play()
             Toast.makeText(context, "Format ${info.container.ifBlank { "inconnu" }} : conversion par Jellyfin…", Toast.LENGTH_LONG).show()
+            journal.note("décision : conversion du conteneur par Jellyfin (remux)", at)
+            journal.report("error", "${e.errorCodeName} : conversion par Jellyfin", at)
             return
         }
         playbackError = describe(
@@ -396,5 +520,7 @@ internal class StreamSwitcher(
                 else -> "lecture directe"
             },
         )
+        journal.note("décision : plus rien à tenter, écran « Lecture interrompue »", at)
+        journal.report("gave_up", "${e.errorCodeName} : ${describe(e)}", at)
     }
 }

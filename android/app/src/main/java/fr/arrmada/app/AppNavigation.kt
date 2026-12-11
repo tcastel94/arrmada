@@ -106,7 +106,8 @@ internal object Routes {
     const val TONIGHT = "tonight"
     const val MOVIE = "movie/{radarrId}?tmdb={tmdb}"
     const val SHOW = "show/{sonarrId}"
-    const val PLAY = "play/{kind}/{id}/{season}/{episode}/{start}?radarr={radarr}&sonarr={sonarr}&file={file}&local={local}"
+    const val PLAY =
+        "play/{kind}/{id}/{season}/{episode}/{start}?radarr={radarr}&sonarr={sonarr}&file={file}&local={local}&chained={chained}"
     const val LOCAL_SHOW = "localshow/{id}" // série maison (Naruto Kai, One Pace…)
     const val VIDEOS = "videos?path={path}" // écran Vidéos : un dossier (sans path : les dossiers déclarés)
     const val TRAILER = "trailer/{tmdb}?yt={yt}" // bande-annonce plein écran (NAS, sinon YouTube)
@@ -124,7 +125,7 @@ internal object Routes {
     fun movie(radarrId: String, tmdbId: Long? = null) = "movie/$radarrId" + (tmdbId?.let { "?tmdb=$it" } ?: "")
     fun show(sonarrId: String) = "show/$sonarrId"
     fun play(r: PlayRequest) = "play/${r.kind}/${r.id}/${r.season}/${r.episode}/${r.startSeconds}" +
-        "?radarr=${r.radarrId.orEmpty()}&sonarr=${r.sonarrId.orEmpty()}&file=${r.file.orEmpty()}&local=${r.localSeries}"
+        "?radarr=${r.radarrId.orEmpty()}&sonarr=${r.sonarrId.orEmpty()}&file=${r.file.orEmpty()}&local=${r.localSeries}&chained=${r.chained}"
     fun localShow(id: Int) = "localshow/$id"
     fun videos(token: String? = null) = "videos?path=${token.orEmpty()}"
     fun trailer(tmdbId: Long, youtubeId: String?) = "trailer/$tmdbId?yt=${youtubeId.orEmpty()}"
@@ -560,6 +561,7 @@ internal fun ArrMadaNavigation(app: ArrMadaApplication, searchRequests: MutableS
                 navArgument("sonarr") { type = NavType.StringType; defaultValue = "" },
                 navArgument("file") { type = NavType.StringType; defaultValue = "" },
                 navArgument("local") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("chained") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
             val args = requireNotNull(entry.arguments)
@@ -573,6 +575,7 @@ internal fun ArrMadaNavigation(app: ArrMadaApplication, searchRequests: MutableS
                 startSeconds = args.getInt("start"),
                 file = args.getString("file")?.takeIf { it.isNotBlank() },
                 localSeries = args.getInt("local"),
+                chained = args.getBoolean("chained"),
             )
             PlayerScreen(
                 request = request,

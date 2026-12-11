@@ -4,9 +4,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
+import fr.arrmada.app.data.PlaybackRecoveryLogic
 
-// Erreurs de lecture : lesquelles justifient un secours (FFmpeg, remux) et
-// comment les dire en clair à l'écran.
+// Erreurs de lecture : de quelle sorte de panne il s'agit (reprise sur
+// place, PlaybackRecoveryLogic), lesquelles justifient un secours de format
+// (FFmpeg, remux) et comment les dire en clair à l'écran.
 
 /** Erreurs de décodeur audio : on retente avec FFmpeg (décodage par l'appli). */
 internal val AUDIO_DECODER_ERRORS = setOf(
@@ -16,27 +18,57 @@ internal val AUDIO_DECODER_ERRORS = setOf(
     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
 )
 
-/** L'erreur vient-elle du décodeur de la piste audio (et pas de la vidéo ou du réseau) ? */
+/** Erreurs de la sortie son (ouverture ou écriture) : HDMI, ampli, TV. */
+internal val AUDIO_OUTPUT_ERRORS = setOf(
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED,
+)
+
+/**
+ * Format de la piste que décodait le moteur en panne (« audio/mp4a-latm »,
+ * « video/avc »…), null si l'erreur ne vient pas d'un moteur de rendu
+ * (réseau, fichier) ou si le lecteur ne le dit pas.
+ */
 @OptIn(UnstableApi::class)
-internal fun audioDecoderFailed(e: PlaybackException): Boolean {
-    val renderer = e as? ExoPlaybackException ?: return false
-    return renderer.type == ExoPlaybackException.TYPE_RENDERER &&
-        renderer.rendererFormat?.sampleMimeType?.startsWith("audio/") == true &&
-        e.errorCode in AUDIO_DECODER_ERRORS
-}
+internal fun rendererMime(e: PlaybackException): String? =
+    (e as? ExoPlaybackException)?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER }?.rendererFormat?.sampleMimeType
+
+/** L'erreur vient-elle du décodeur de la piste audio (et pas de la vidéo ou du réseau) ? */
+internal fun audioDecoderFailed(e: PlaybackException): Boolean =
+    recoveryKind(e.errorCode, rendererMime(e)) == PlaybackRecoveryLogic.Kind.AUDIO_DECODER
 
 /**
  * L'erreur vient-elle du décodeur de l'image ? Format au-delà de ce que
  * l'appareil sait faire (4K sur un boîtier 1080p, profil non géré), ou
  * décodeur qui plante : seule une conversion par Jellyfin la sauve.
  */
-@OptIn(UnstableApi::class)
-internal fun videoDecoderFailed(e: PlaybackException): Boolean {
-    val renderer = e as? ExoPlaybackException ?: return false
-    return renderer.type == ExoPlaybackException.TYPE_RENDERER &&
-        renderer.rendererFormat?.sampleMimeType?.startsWith("video/") == true &&
-        (e.errorCode in AUDIO_DECODER_ERRORS || e.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
+internal fun videoDecoderFailed(e: PlaybackException): Boolean =
+    recoveryKind(e.errorCode, rendererMime(e)) == PlaybackRecoveryLogic.Kind.VIDEO_DECODER
+
+/**
+ * Sorte de panne, pour la règle des reprises (PlaybackRecoveryLogic), d'après
+ * le code d'erreur du lecteur ([code], PlaybackException.ERROR_CODE_…) et le
+ * format de la piste du moteur en cause ([rendererMime], null si ce n'est pas
+ * un moteur de rendu).
+ *
+ * Les codes de Media3 sont rangés par milliers : 2xxx lecture du flux
+ * (réseau, serveur), 3xxx contenu illisible, 4xxx décodeurs, 5xxx sortie son.
+ */
+internal fun recoveryKind(code: Int, rendererMime: String?): PlaybackRecoveryLogic.Kind = when {
+    rendererMime?.startsWith("audio/") == true && code in AUDIO_DECODER_ERRORS -> PlaybackRecoveryLogic.Kind.AUDIO_DECODER
+    rendererMime?.startsWith("video/") == true &&
+        (code in AUDIO_DECODER_ERRORS || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED) ->
+        PlaybackRecoveryLogic.Kind.VIDEO_DECODER
+    code in AUDIO_OUTPUT_ERRORS -> PlaybackRecoveryLogic.Kind.AUDIO_OUTPUT
+    code in 3000..3999 -> PlaybackRecoveryLogic.Kind.CONTAINER
+    code in 2000..2999 -> PlaybackRecoveryLogic.Kind.NETWORK
+    else -> PlaybackRecoveryLogic.Kind.OTHER
 }
+
+/** Sorte de panne de l'erreur [e] (voir ci-dessus). */
+internal fun recoveryKind(e: PlaybackException): PlaybackRecoveryLogic.Kind = recoveryKind(e.errorCode, rendererMime(e))
 
 /**
  * Échec d'une action Sous-titres (Bazarr), en clair : serveur trop ancien
@@ -75,12 +107,14 @@ internal fun remuxRetry(code: Int, container: String): Boolean =
         (code == PlaybackException.ERROR_CODE_IO_UNSPECIFIED && container.equals("avi", ignoreCase = true))
 
 /**
- * Message lisible, suivi du détail technique (code ExoPlayer, format du
- * fichier, direct ou remux) : utile pour comprendre ce qui coince.
+ * Message lisible, suivi du détail technique (code ExoPlayer, piste en
+ * cause, format du fichier, direct ou remux) : utile pour comprendre ce qui
+ * coince. Le déroulé complet est dans le journal de lecture, sur le serveur.
  */
 internal fun describe(e: PlaybackException, container: String, how: String): String {
     val detail = listOfNotNull(
         e.errorCodeName,
+        rendererMime(e)?.let { "piste $it" },
         container.takeIf { it.isNotBlank() }?.let { "fichier .$it" },
         how,
     ).joinToString(" · ")
@@ -90,21 +124,36 @@ internal fun describe(e: PlaybackException, container: String, how: String): Str
     } else {
         ""
     }
-    return describe(e) + "\n\n" + detail + hint
+    return describe(e) + "\n\n" + detail + hint + "\n\nDétail : appli web ArrMada, Journal d’activité › Lectures."
 }
 
 /** Message lisible pour les erreurs de lecture les plus courantes. */
-internal fun describe(e: PlaybackException): String = when (e.errorCode) {
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Connexion au serveur perdue."
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Le serveur a refusé le fichier (Jellyfin joignable ?)."
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> "Format vidéo non pris en charge par cet appareil."
-    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
-    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> "Sortie audio impossible (format non accepté par l’ampli ou la TV)."
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "Fichier illisible ou format de conteneur non pris en charge."
-    else -> "${e.errorCodeName} : ${e.message.orEmpty()}"
+internal fun describe(e: PlaybackException): String = describe(e.errorCode, rendererMime(e), e.errorCodeName, e.message)
+
+/**
+ * Message lisible pour le code d'erreur [code]. [rendererMime] : format de la
+ * piste en cause, pour ne pas accuser l'image quand c'est le son qui coince
+ * (et l'inverse) ; [codeName] et [message] : ce que dit le lecteur, repris
+ * tels quels pour une erreur sans message à nous.
+ */
+internal fun describe(code: Int, rendererMime: String?, codeName: String, message: String?): String {
+    val audio = rendererMime?.startsWith("audio/") == true
+    return when (code) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Connexion au serveur perdue."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Le serveur a refusé le fichier (Jellyfin joignable ?)."
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+            if (audio) "Format du son non pris en charge par cet appareil." else "Format vidéo non pris en charge par cet appareil."
+        PlaybackException.ERROR_CODE_DECODING_FAILED ->
+            if (audio) "Le décodeur du son a lâché, malgré plusieurs reprises." else "Le décodeur de l’image a lâché, malgré plusieurs reprises."
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
+            "Sortie son impossible : l’ampli ou la TV n’accepte pas ce son, ou la liaison HDMI s’est interrompue."
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "Fichier illisible ou format de conteneur non pris en charge."
+        else -> "$codeName : ${message.orEmpty()}"
+    }
 }

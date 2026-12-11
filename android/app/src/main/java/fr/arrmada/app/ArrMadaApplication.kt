@@ -54,6 +54,19 @@ class ArrMadaApplication : Application(), ImageLoaderFactory {
     /** L'intro animée ne se joue qu'une fois par lancement de l'appli (comme l'add-on). */
     var introSeen = false
 
+    /**
+     * Un seul lecteur vidéo à la fois : celui de l'épisode suivant attend que
+     * le précédent ait rendu décodeur et sortie son (PlayerGate).
+     */
+    val playerGate = fr.arrmada.app.ui.player.PlayerGate()
+
+    /**
+     * Dernier programme sonore posé sur l'ampli par le « décodage auto » :
+     * pas renvoyé à l'épisode enchaîné si le son n'a pas changé (RoomSound).
+     */
+    @Volatile
+    var lastAutoProgram: String? = null
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)

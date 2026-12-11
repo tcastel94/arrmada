@@ -28,6 +28,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import fr.arrmada.app.ArrMadaApplication
 import fr.arrmada.app.data.Api
 import fr.arrmada.app.data.Repository
 import fr.arrmada.app.data.TrailerInfo
@@ -104,6 +105,9 @@ fun openYoutubeTrailer(context: Context, youtubeId: String): Boolean {
 @Composable
 private fun LocalTrailer(url: String, http: OkHttpClient, onEnded: () -> Unit, onError: () -> Unit) {
     val context = LocalContext.current
+    // Sas des lecteurs (PlayerGate) : un film lancé juste après attend que
+    // cette bande-annonce ait rendu décodeur et sortie son
+    val gate = remember { (context.applicationContext as? ArrMadaApplication)?.playerGate }
     val player = remember(url) {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
@@ -113,6 +117,7 @@ private fun LocalTrailer(url: String, http: OkHttpClient, onEnded: () -> Unit, o
                 prepare()
                 playWhenReady = true
             }
+            .also { gate?.opened() }
     }
     val ended by rememberUpdatedState(onEnded)
     val failed by rememberUpdatedState(onError)
@@ -128,6 +133,7 @@ private fun LocalTrailer(url: String, http: OkHttpClient, onEnded: () -> Unit, o
         onDispose {
             player.removeListener(listener)
             player.release()
+            gate?.closed()
         }
     }
     AndroidView(
