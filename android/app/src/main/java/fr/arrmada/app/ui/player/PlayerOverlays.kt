@@ -99,10 +99,24 @@ internal enum class QualityCardKind { SUGGEST, ALWAYS }
 /** La carte de qualité s'efface seule au bout de 20 s. */
 internal const val QUALITY_CARD_MS = 20_000L
 
+/** Habillage d'une carte sur l'image : forme, fond, liseré (1 dp). */
+internal data class OverlayLook(val shape: Shape, val fill: Color, val edge: Color)
+
+/**
+ * Habillage des cartes sur l'image selon le thème refait : Cinéma nuit
+ * translucide, Rail bleu nuit des panneaux, Mosaïque bleu nuit plus profond
+ * à coins de 14 dp. Le liseré est un blanc translucide partout : le bleu est
+ * réservé à ce qui avance (compte à rebours, progression).
+ */
+internal fun overlayLook(theme: UiTheme): OverlayLook = when (theme) {
+    UiTheme.CINEMA -> OverlayLook(RoundedCornerShape(12.dp), Color(0xE60B0F17), Color(0x1FFFFFFF))
+    UiTheme.RAIL -> OverlayLook(RoundedCornerShape(12.dp), Color(0xF2121826), Color(0x14FFFFFF))
+    else -> OverlayLook(RoundedCornerShape(14.dp), Color(0xF0141D33), Color(0x1AFFFFFF))
+}
+
 /**
  * Fond des cartes sur l'image (Épisode suivant, Passer en 1080p ?) selon le
- * thème : Cinéma nuit translucide à liseré, Rail bleu nuit des panneaux,
- * Mosaïque bleu nuit plus profond, coins de 14 dp. Classique : verre.
+ * thème ([overlayLook]). Classique : verre.
  */
 @Composable
 internal fun OverlayCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -111,11 +125,7 @@ internal fun OverlayCard(modifier: Modifier = Modifier, content: @Composable Col
         GlassCard(modifier) { Column(content = content) }
         return
     }
-    val (shape, fill, edge) = when (theme) {
-        UiTheme.CINEMA -> Triple(RoundedCornerShape(12.dp), Color(0xE60B0F17), Color(0x1FFFFFFF))
-        UiTheme.RAIL -> Triple(RoundedCornerShape(12.dp), Color(0xF2121826), Color(0x14FFFFFF))
-        else -> Triple(RoundedCornerShape(14.dp), Color(0xF0141D33), Color(0x1A4A9EFF))
-    }
+    val (shape, fill, edge) = overlayLook(theme)
     Column(
         modifier
             .clip(shape)

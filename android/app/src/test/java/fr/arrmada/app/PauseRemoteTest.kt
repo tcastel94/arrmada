@@ -17,6 +17,7 @@ import fr.arrmada.app.ui.player.RatingCard
 import fr.arrmada.app.ui.player.RecapScreen
 import fr.arrmada.app.ui.player.UpNext
 import fr.arrmada.app.ui.player.UpNextCard
+import fr.arrmada.app.data.Quality
 import fr.arrmada.app.ui.theme.ArrMadaTheme
 import fr.arrmada.app.ui.player.AudioContext
 import org.junit.Assert.assertEquals
@@ -128,6 +129,70 @@ class PauseRemoteTest(private val theme: UiTheme) : RemoteHarness() {
         rule.onAllNodes(labelled("Qualité")).assertCountEquals(0)
         focused().assert(labelled("Reprendre"))
     }
+
+    /** Panneau ouvert, Retour le referme sans quitter la lecture : le rappel en haut le dit. */
+    @Test
+    fun `panneau ouvert, le rappel de Retour dit qu'il ferme le panneau`() {
+        showPause(theme)
+        val quit = hasText("quitter la lecture", substring = true, ignoreCase = true)
+        val close = hasText("fermer le panneau", substring = true, ignoreCase = true)
+        rule.onNode(quit).assertExists()
+        moveUntil(Key.DirectionRight, labelled("Sous-titres"), max = 4)
+        press(Key.DirectionCenter)
+        rule.onNode(close).assertExists()
+        rule.onAllNodes(quit).assertCountEquals(0)
+        back()
+        rule.onNode(quit).assertExists()
+        rule.onAllNodes(close).assertCountEquals(0)
+    }
+
+    @Test
+    fun `Qualité ouvre son panneau sur la qualité lue, Retour rend le focus au bouton`() {
+        showPause(theme)
+        moveUntil(Key.DirectionRight, labelled("Qualité"), max = 5)
+        press(Key.DirectionCenter)
+        focused().assert(labelled("Original"))
+        back()
+        focused().assert(labelled("Qualité"))
+    }
+
+    @Test
+    fun `Haut depuis un choix du panneau revient sur son bouton`() {
+        showPause(theme)
+        moveUntil(Key.DirectionRight, labelled("Sous-titres"), max = 4)
+        press(Key.DirectionCenter)
+        focused().assert(labelled("Sous-titres désactivés"))
+        press(Key.DirectionUp)
+        focused().assert(labelled("Sous-titres"))
+    }
+
+    @Test
+    fun `Haut depuis la distribution revient sur l'onglet Distribution`() {
+        showPause(theme)
+        press(Key.DirectionDown) // Reprendre → onglets
+        moveUntil(Key.DirectionRight, labelled("Distribution"), max = 4)
+        press(Key.DirectionDown) // l'acteur le plus proche à l'écran
+        // Le premier acteur, loin sous l'onglet : Haut doit quand même y remonter
+        moveUntil(Key.DirectionLeft, labelled("Timothée Chalamet"), max = 3)
+        focused().assert(labelled("Timothée Chalamet"))
+        press(Key.DirectionUp)
+        focused().assert(labelled("Distribution"))
+    }
+
+    @Test
+    fun `OK sur un acteur ouvre sa filmographie, Retour revient sur l'acteur`() {
+        showPause(theme, withRepository = true)
+        press(Key.DirectionDown)
+        moveUntil(Key.DirectionRight, labelled("Distribution"), max = 4)
+        press(Key.DirectionDown) // l'acteur le plus proche à l'écran
+        // Deuxième acteur : au retour, le focus doit revenir sur lui, pas sur celui du départ
+        moveUntil(Key.DirectionLeft, labelled("Rebecca Ferguson"), max = 3)
+        focused().assert(labelled("Rebecca Ferguson"))
+        press(Key.DirectionCenter)
+        rule.onAllNodes(labelled("Reprendre")).assertCountEquals(0) // le menu laisse place à la filmographie
+        back()
+        focused().assert(labelled("Rebecca Ferguson"))
+    }
 }
 
 /**
@@ -178,6 +243,27 @@ class PauseThemeTest(private val theme: UiTheme) : RemoteHarness() {
             val layout = textLayout(name)
             val cut = (0 until layout.lineCount).any { layout.isLineEllipsized(it) } || layout.didOverflowHeight
             assertTrue("« $name » coupé en ${theme.label}", !cut)
+        }
+    }
+
+    /**
+     * Trois valeurs longues à la fois : chaque pastille garde son nom entier et
+     * le début de sa valeur ; la dernière n'est plus écrasée par les autres.
+     */
+    @Test
+    fun `cinéma, des valeurs longues n'écrasent pas la dernière pastille`() {
+        assumeTrue("pastilles : Cinéma seulement", theme == UiTheme.CINEMA)
+        showPause(theme, tracks = longTracks(), currentQuality = Quality.HD_HDR)
+        val width = rule.onRoot().fetchSemanticsNode().size.width
+        val minValue = with(rule.density) { 48.dp.toPx() } // six ou sept lettres avant « … »
+        listOf("Commentaire audio du réalisateur", "Sous-titres pour sourds et malentendants", "1080p HDR · 20 Mb/s").forEach { value ->
+            // Le texte de la valeur lui-même, pas la pastille qui regroupe nom et valeur
+            val node = rule.onNode(hasText(value), useUnmergedTree = true).fetchSemanticsNode()
+            assertTrue("« $value » réduite à ${node.size.width} px", node.size.width >= minValue)
+            assertTrue("« $value » sort de l'écran", node.positionInRoot.x + node.size.width <= width)
+        }
+        listOf("Reprendre", "Audio", "Sous-titres", "Qualité").forEach { label ->
+            assertTrue("nom « $label » rogné", !textLayout(label).hasVisualOverflow)
         }
     }
 
