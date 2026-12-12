@@ -564,15 +564,18 @@ internal fun PlayerSurface(
                     return@onPreviewKeyEvent true
                 }
                 if (rating != null) return@onPreviewKeyEvent false // la carte de note a la main
-                if (showMenu || streams.playbackError != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                // Quelle action pour cette touche (règle dans PlayerKeyLogic, testée), puis on l'exécute
+                if (streams.playbackError != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Quelle action pour cette touche (règle dans PlayerKeyLogic, testée), puis on l'exécute.
+                // Menu pause ouvert : seule Lecture/Pause est prise ici (elle relance) ; OK et les
+                // flèches répondent NONE et vont au menu (bouton qui a le focus, déplacements)
                 val screen = PlayerKeyLogic.Screen(
                     upNextShown = showUpNext,
                     qualityCardShown = streams.qualityCard != null,
                     skipShown = activeSkip != null,
                     hasNext = upNext != null,
+                    menuShown = showMenu,
                 )
-                when (PlayerKeyLogic.action(code, screen)) {
+                when (PlayerKeyLogic.action(code, screen, event.nativeKeyEvent.repeatCount)) {
                     PlayerKeyLogic.Action.PLAY_NEXT -> { playNext(); true }
                     PlayerKeyLogic.Action.ACCEPT_QUALITY -> { streams.acceptQualityCard(); true }
                     PlayerKeyLogic.Action.SKIP_SEGMENT -> {
@@ -581,6 +584,7 @@ internal fun PlayerSurface(
                     }
                     PlayerKeyLogic.Action.PAUSE_MENU -> { swallowOkUp = ok; pause(); true }
                     PlayerKeyLogic.Action.PLAY -> { player.play(); true }
+                    PlayerKeyLogic.Action.RESUME -> { resume(); true }
                     PlayerKeyLogic.Action.SEEK_BACK -> { seekBy(forward = false, repeat = event.nativeKeyEvent.repeatCount); true }
                     PlayerKeyLogic.Action.SEEK_FORWARD -> { seekBy(forward = true, repeat = event.nativeKeyEvent.repeatCount); true }
                     PlayerKeyLogic.Action.SHOW_BAR -> { osdUntil = System.currentTimeMillis() + 3000; true }
