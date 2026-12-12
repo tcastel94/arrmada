@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Appli TV : Lecture/Pause relance depuis le menu pause (APK 2.16.2)
+
+Ce que tu avais relevé : sur la Shield, le bouton du milieu met bien en pause, mais un second appui ne relance pas la lecture.
+
+#### Fixed
+- **Touche Lecture/Pause de la télécommande, menu pause ouvert** : elle relance la lecture et referme le menu. Avant, elle mettait en pause mais n'avait plus aucun effet une fois le menu ouvert ; il fallait aller sur « Reprendre ». Même chose pour la touche Lecture seule et pour Espace sur un clavier. OK et les flèches restent au menu (OK clique sur le bouton qui a le focus), Pause n'y fait rien. Touche maintenue : seul le premier appui compte, le menu ne s'ouvre et ne se referme pas en boucle
+
+#### Tests
+- Règle des touches : menu ouvert, Lecture/Pause, Lecture et Espace relancent ; OK, Entrée, les flèches, Pause, Suivant et Retour rapide restent au menu, même avec une carte de qualité ou un épisode suivant en attente ; une touche maintenue ne bascule qu'une fois, les flèches gardent leur accélération. Le chemin du bouton OK au centre du pavé (appui puis relâchement séparés, image par image) a été rejoué en simulation : il relance bien
+
 ### Appli TV : finitions du menu pause (APK 2.16.1)
 
 Les quatre petits défauts relevés à la relecture de la 2.16.0, plus un vrai défaut de télécommande trouvé en écrivant leurs tests.
