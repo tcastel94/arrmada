@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -227,18 +228,27 @@ fun PlusMenu(onGo: (String) -> Unit, onDismiss: () -> Unit) {
 private const val CLOCK_TICK_MS = 15_000L
 
 /**
- * L'heure qu'affiche l'accueil, à la minute. [fixed] : heure imposée (tests,
- * captures d'écran). Sinon elle avance toute seule : c'est elle qui tient à
- * jour « fini vers 22:01 » quand l'accueil reste ouvert. On ne change de
- * valeur qu'au passage de la minute, pour ne pas redessiner l'écran pour rien.
+ * La pendule où [rememberNow] lit l'heure : celle du système. Un test la
+ * remplace (CompositionLocalProvider) pour faire passer 18 minutes sans
+ * attendre, comme on pointerait un serveur sur un NTP de recette.
+ */
+val LocalWallClock = staticCompositionLocalOf<() -> LocalDateTime> { { LocalDateTime.now() } }
+
+/**
+ * L'heure qu'affichent l'accueil, la fiche et le menu pause, à la minute.
+ * [fixed] : heure imposée (tests, captures d'écran). Sinon elle avance toute
+ * seule : c'est elle qui tient à jour « fini vers 22:01 » quand l'écran reste
+ * ouvert. On ne change de valeur qu'au passage de la minute, pour ne pas
+ * redessiner l'écran pour rien.
  */
 @Composable
 fun rememberNow(fixed: LocalDateTime?): LocalDateTime {
     if (fixed != null) return fixed
-    val now by produceState(LocalDateTime.now().withSecond(0).withNano(0)) {
+    val wall = LocalWallClock.current
+    val now by produceState(wall().withSecond(0).withNano(0), wall) {
         while (true) {
             delay(CLOCK_TICK_MS)
-            val minute = LocalDateTime.now().withSecond(0).withNano(0)
+            val minute = wall().withSecond(0).withNano(0)
             if (minute != value) value = minute
         }
     }

@@ -10,11 +10,7 @@ import fr.arrmada.app.ui.detail.PersonScreen
 import fr.arrmada.app.ui.detail.castInitials
 import fr.arrmada.app.ui.request.DownloadScreen
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,8 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,19 +42,16 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
@@ -79,26 +71,23 @@ import fr.arrmada.app.data.SoundAdvisor
 import fr.arrmada.app.data.SubtitleShiftLogic
 import fr.arrmada.app.data.Trickplay
 import fr.arrmada.app.data.TrickplayLogic
+import fr.arrmada.app.data.UiTheme
 import fr.arrmada.app.ui.components.Badge
 import fr.arrmada.app.ui.components.CardShape
 import fr.arrmada.app.ui.components.Dim
 import fr.arrmada.app.ui.components.Glass
-import fr.arrmada.app.ui.components.GlassIconButton
-import fr.arrmada.app.ui.components.GlassIcons
-import fr.arrmada.app.ui.components.GlassTab
 import fr.arrmada.app.ui.components.GlassStrong
 import fr.arrmada.app.ui.components.Ink
-import fr.arrmada.app.ui.components.PauseScrim
-import fr.arrmada.app.ui.components.PillShape
 import fr.arrmada.app.ui.components.LocalScreen
 import fr.arrmada.app.ui.components.formatClock
 import fr.arrmada.app.ui.components.gutter
 import fr.arrmada.app.ui.components.tapToClick
 import fr.arrmada.app.ui.detail.techBadges
 import fr.arrmada.app.ui.theme.ArrColors
+import fr.arrmada.app.ui.theme.layoutTheme
 import kotlinx.serialization.json.JsonPrimitive
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import fr.arrmada.app.ui.home.rememberNow
+import java.time.LocalDateTime
 
 /**
  * Bouton « Sous-titres FR » de l'onglet Sous-titres : Bazarr cherche, les
@@ -136,17 +125,7 @@ data class HlsAudioChoice(
     val onSelect: (Int) -> Unit,
 )
 
-/**
- * Onglets du menu pause : le CONTENU du titre (le contenu suit l'onglet qui
- * a le focus). Les RÉGLAGES (audio, sous-titres, qualité) sont des icônes
- * de la barre du haut, comme sur tvOS : le menu reste lisible même quand
- * les réglages se multiplient.
- */
-private enum class PauseTab(val label: String) {
-    CHAPTERS("Chapitres"), INFO("Infos"), CAST("Distribution")
-}
-
-/** Panneau ouvert par une icône de la barre, à la place du contenu de l'onglet. */
+/** Panneau ouvert par un réglage de la rangée, à la place du contenu de l'onglet. */
 private enum class PausePanel { NONE, SUBTITLES, QUALITY }
 
 /** Libellé de test (captures) qui ouvre d'emblée le panneau Sous-titres. */
@@ -155,26 +134,23 @@ private const val SUBTITLES_TAB = "Sous-titres"
 // Palette « verre », boutons et voiles : ui/components/GlassStyle.kt (communs à toute l'appli)
 
 /**
- * Menu pause « façon Apple TV » : l'image figée reste visible, assombrie
- * vers le bas. De haut en bas, tout en bas de l'écran :
- *  - le titre (logo) et l'épisode, avec à droite la barre d'icônes
- *    (Reprendre, Audio, Sous-titres, Qualité ; nom affiché au focus) ;
- *  - la barre de lecture fine et blanche, repères de chapitres, temps
- *    écoulé, temps restant et heure de fin ;
- *  - les onglets (texte, pastille blanche au focus) ;
- *  - la rangée de l'onglet : chapitres en vignettes (image du chapitre,
- *    sinon l'aperçu « trickplay » de Jellyfin à cet instant), résumé,
- *    distribution ; ou le panneau Sous-titres / Qualité de l'icône choisie.
+ * Menu pause : l'image figée reste visible, le menu se pose dessus. Ce
+ * fichier tient l'ÉTAT et les RÈGLES DE TÉLÉCOMMANDE, communs à tous les
+ * thèmes ; la mise en page vient du thème (PauseClassic, PauseCinema,
+ * PauseRail, PauseMosaic), comme pour la fiche film. Analogie : un même
+ * service (ce fichier) derrière quatre frontaux (les thèmes).
  *
- * Télécommande : le focus part sur « Reprendre » ; ↓ descend vers les
- * onglets puis la rangée, ↑ remonte. En revenant sur une rangée, le focus
- * retrouve l'élément quitté (pas de saut d'onglet par géométrie).
+ * Télécommande, dans tous les thèmes : le focus part sur « Reprendre » ;
+ * Bas mène à l'onglet affiché, puis à sa rangée ; Haut remonte d'un cran.
+ * Audio ouvre l'écran Réglages audio (Retour revient sur Audio) ;
+ * Sous-titres et Qualité ouvrent leur panneau à la place de la rangée
+ * (focus dedans ; Retour le referme et revient sur le bouton). En revenant
+ * sur une rangée, le focus retrouve l'élément quitté.
  *
  * Limite assumée (ADR-007 § 4) : « les acteurs à l'écran à cet instant »
  * n'existent dans aucune source de données accessible ; l'onglet
  * Distribution montre la distribution principale.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PauseMenu(
     info: PlayInfo,
@@ -199,26 +175,27 @@ fun PauseMenu(
     quality: QualityChoice? = null, // null, ou original seul : pas de bouton « Qualité »
     hlsAudio: HlsAudioChoice? = null, // flux converti : pistes audio du serveur (null : celles du lecteur)
     repository: Repository? = null, // filmographie d'un acteur de la distribution (null : acteurs sans action)
+    now: LocalDateTime? = null, // heure figée (tests) ; null : l'heure qu'il est
 ) {
-    val screen = LocalScreen.current
-    val touch = screen.isTouch
-    val phone = screen.isPhone
+    // Flux converti : les pistes du serveur, en cartes comme celles du lecteur
+    // (sans groupe Media3 : c'est le flux qu'on recharge, pas une piste du lecteur)
+    val serverAudio = hlsAudio?.takeIf { it.choices.isNotEmpty() }
+    val audioChoices = serverAudio?.choices?.map {
+        TrackChoice(it.label, it.detail, it.selected, supported = true, group = null, index = it.index)
+    } ?: trackChoices(tracks, C.TRACK_TYPE_AUDIO)
+    val title = meta?.title ?: info.title.orEmpty()
+
     // Bouton « Audio » → écran Réglages audio par-dessus le menu ; Retour y revient
     var showAudio by remember { mutableStateOf(audioOpen) }
     var backFromAudio by remember { mutableStateOf(false) } // au retour, le focus revient sur « Audio »
     val audioFocus = remember { FocusRequester() }
     if (showAudio) {
         BackHandler { showAudio = false }
-        // Flux converti : les pistes du serveur, en cartes comme celles du lecteur
-        // (sans groupe Media3 : c'est le flux qu'on recharge, pas une piste du lecteur)
-        val serverAudio = hlsAudio?.takeIf { it.choices.isNotEmpty() }
         AudioSettings(
             audio = audio ?: AudioContext("", false, SoundAdvisor.advise(null, null), false),
             tracks = tracks,
             amp = amp,
-            choices = serverAudio?.choices?.map {
-                TrackChoice(it.label, it.detail, it.selected, supported = true, group = null, index = it.index)
-            },
+            choices = serverAudio?.let { audioChoices },
             onSelectTrack = { choice ->
                 if (serverAudio != null) choice?.let { serverAudio.onSelect(it.index) } else onSelectTrack(C.TRACK_TYPE_AUDIO, choice)
             },
@@ -226,6 +203,7 @@ fun PauseMenu(
             onAuto = onAuto,
             onApplyAdvice = onApplyAdvice,
             onClose = { showAudio = false },
+            title = title,
         )
         LaunchedEffect(Unit) { backFromAudio = true }
         return
@@ -275,185 +253,123 @@ fun PauseMenu(
         }
         return
     }
-    // Un « point d'accroche » par onglet : en descendant des boutons, le focus
+    // Un « point d'accroche » par onglet : en descendant des réglages, le focus
     // arrive sur l'onglet affiché (et non sur le plus proche à l'écran)
     val tabFocus = remember { PauseTab.entries.associateWith { FocusRequester() } }
-    // Icônes Sous-titres / Qualité : leur panneau remplace celui de l'onglet,
-    // jusqu'au prochain onglet visité. Les onglets sont entre la barre et le
-    // panneau : en descendant, le focus passerait par un onglet, qui referme
-    // le panneau. Le focus saute donc directement dans le panneau, et Retour
-    // le referme en revenant sur l'icône.
+    // Sous-titres / Qualité : leur panneau remplace la rangée de l'onglet,
+    // jusqu'au prochain onglet visité. Les onglets sont entre les réglages et
+    // le panneau : en descendant, le focus passerait par un onglet, qui
+    // referme le panneau. Le focus saute donc directement dans le panneau, et
+    // Retour le referme en revenant sur son bouton.
     var panel by remember { mutableStateOf(if (initialTab == SUBTITLES_TAB) PausePanel.SUBTITLES else PausePanel.NONE) }
-    var closedPanel by remember { mutableStateOf(PausePanel.NONE) } // refermé par Retour : focus à rendre à son icône
+    var closedPanel by remember { mutableStateOf(PausePanel.NONE) } // refermé par Retour : focus à rendre à son bouton
     val qualityChoice = quality?.takeIf { it.options.size > 1 }
     val qualityFocus = remember { FocusRequester() } // choix en cours dans le panneau
     val qualityButtonFocus = remember { FocusRequester() }
     val subtitlesFocus = remember { FocusRequester() } // premier choix du panneau Sous-titres
     val subtitlesButtonFocus = remember { FocusRequester() }
     val resumeFocus = remember { FocusRequester() }
+    val buttonsFocus = remember { FocusRequester() } // rangée de réglages (Haut depuis les onglets)
     val castFocus = remember { FocusRequester() } // rangée Distribution (retour de la filmographie)
-    val remaining = ((duration - position) / 1000).coerceAtLeast(0)
-    val endsAt = LocalTime.now().plusSeconds(remaining).format(DateTimeFormatter.ofPattern("HH:mm"))
-    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(PauseScrim) // haut à peine voilé, bas très sombre sous les rangées
-    ) {
-        // ── En haut à droite (TV) : rappel discret de la touche Retour ──
-        if (!touch) {
-            Text(
-                "Retour pour quitter la lecture",
-                style = MaterialTheme.typography.labelMedium,
-                color = Dim,
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = gutter, top = 28.dp),
+    // Haut depuis la rangée de l'onglet : l'onglet ; depuis un panneau : son bouton
+    // (un onglet refermerait le panneau sous le focus)
+    val upToTab = Modifier.focusProperties { up = tabFocus.getValue(tab) }
+    val subtitleChoices = trackChoices(tracks, C.TRACK_TYPE_TEXT)
+    val content: @Composable () -> Unit = {
+        when {
+            panel == PausePanel.QUALITY && qualityChoice != null -> QualityPanel(
+                qualityChoice,
+                qualityFocus,
+                itemModifier = Modifier.focusProperties { up = qualityButtonFocus },
             )
-        }
-
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = if (phone) 12.dp else 26.dp)) {
-            // ── Titre + barre d'icônes (nom de l'icône affiché sous elle au focus) ──
-            val iconSize = if (phone) 40.dp else 46.dp
-            val buttons: @Composable () -> Unit = {
-                Row(
-                    Modifier
-                        .focusRestorer { resumeFocus }
-                        .focusGroup()
-                        .then(if (touch) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (touch) GlassIconButton(GlassIcons.Back10, "−10 s", { onSkip(-10) }, size = iconSize)
-                    GlassIconButton(GlassIcons.Play, "Reprendre", onResume, Modifier.focusRequester(resumeFocus), size = iconSize)
-                    if (touch) GlassIconButton(GlassIcons.Forward30, "+30 s", { onSkip(30) }, size = iconSize)
-                    GlassIconButton(GlassIcons.Audio, "Audio", { showAudio = true }, Modifier.focusRequester(audioFocus), size = iconSize)
-                    GlassIconButton(
-                        GlassIcons.Subtitles,
-                        "Sous-titres",
-                        { panel = PausePanel.SUBTITLES },
-                        Modifier.focusRequester(subtitlesButtonFocus),
-                        size = iconSize,
-                        selected = panel == PausePanel.SUBTITLES,
-                    )
-                    if (qualityChoice != null) {
-                        GlassIconButton(
-                            GlassIcons.Quality,
-                            "Qualité",
-                            { panel = PausePanel.QUALITY },
-                            Modifier.focusRequester(qualityButtonFocus),
-                            size = iconSize,
-                            selected = panel == PausePanel.QUALITY,
-                        )
-                    }
-                    if (touch) GlassIconButton(GlassIcons.Close, "Quitter", onQuit, size = iconSize)
-                }
-            }
-            if (phone) {
-                // Téléphone : peu de largeur, les boutons passent sous le titre
-                Column(Modifier.padding(horizontal = gutter)) {
-                    TitleBlock(meta, info, absolute, compact = true)
-                    Spacer(Modifier.height(8.dp))
-                    buttons()
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f)) { TitleBlock(meta, info, absolute, compact = false) }
-                    Spacer(Modifier.width(24.dp))
-                    buttons()
-                }
-            }
-
-            // ── Barre de lecture : fine, blanche, repères de chapitres ──
-            Column(Modifier.padding(horizontal = gutter).padding(top = if (phone) 10.dp else 18.dp)) {
-                val total = duration / 1000.0
-                val marks = remember(info.chapters, duration) {
-                    if (total <= 0) emptyList() else info.chapters.map { (it.start / total).toFloat() }.filter { it > 0.005f && it < 0.995f }
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(if (touch) 28.dp else 14.dp)
-                        .then(
-                            if (touch) {
-                                // Au doigt : toucher la barre y saute
-                                Modifier.pointerInput(duration) {
-                                    detectTapGestures { offset ->
-                                        if (duration > 0) onSeek(offset.x / size.width * duration / 1000.0)
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Scrubber(progress, marks, Modifier.fillMaxWidth().height(if (touch) 6.dp else 5.dp))
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatClock(position / 1000), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    Spacer(Modifier.weight(1f))
-                    Text("Fin à $endsAt", style = MaterialTheme.typography.labelLarge, color = Dim)
-                    Spacer(Modifier.width(14.dp))
-                    Text("−" + formatClock(remaining), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                }
-            }
-
-            // ── Onglets ──
-            Row(
-                Modifier
-                    .padding(horizontal = gutter)
-                    .padding(top = if (phone) 8.dp else 14.dp)
-                    .focusRestorer { tabFocus.getValue(tab) }
-                    .focusGroup()
-                    .then(if (touch) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            panel == PausePanel.SUBTITLES -> TracksPanel(
+                subtitleChoices,
+                allowOff = true,
+                download = subtitleDownload,
+                modifier = Modifier.focusRequester(subtitlesFocus),
+                itemModifier = Modifier.focusProperties { up = subtitlesButtonFocus },
             ) {
-                tabs.forEach { option ->
-                    TabPill(
-                        option.label,
-                        selected = option == tab && panel == PausePanel.NONE,
-                        modifier = Modifier.focusRequester(tabFocus.getValue(option)),
-                        onFocus = {
-                            tab = option
-                            panel = PausePanel.NONE
-                        },
-                    )
-                }
+                onSelectTrack(C.TRACK_TYPE_TEXT, it)
             }
-
-            // ── Contenu de l'onglet ──
-            Box(Modifier.fillMaxWidth().height(if (phone) 112.dp else 158.dp).padding(top = if (phone) 6.dp else 12.dp)) {
-                when {
-                    panel == PausePanel.QUALITY && qualityChoice != null -> QualityPanel(qualityChoice, qualityFocus)
-                    panel == PausePanel.SUBTITLES -> TracksPanel(
-                        trackChoices(tracks, C.TRACK_TYPE_TEXT),
-                        allowOff = true,
-                        download = subtitleDownload,
-                        modifier = Modifier.focusRequester(subtitlesFocus),
-                    ) {
-                        onSelectTrack(C.TRACK_TYPE_TEXT, it)
-                    }
-                    else -> when (tab) {
-                        PauseTab.CHAPTERS -> ChaptersPanel(info.chapters, info.trickplay, position, duration, absolute, onSeek)
-                        PauseTab.INFO -> InfoPanel(meta, info)
-                        PauseTab.CAST -> CastPanel(
-                            meta,
-                            Modifier.focusRequester(castFocus),
-                            onPerson = if (repository != null) ({ id: Long -> person = id }) else null,
-                        )
-                    }
-                }
+            else -> when (tab) {
+                PauseTab.CHAPTERS -> ChaptersPanel(info.chapters, info.trickplay, position, duration, absolute, onSeek, upToTab)
+                PauseTab.INFO -> InfoPanel(meta, info)
+                PauseTab.CAST -> CastPanel(
+                    meta,
+                    Modifier.focusRequester(castFocus),
+                    onPerson = if (repository != null) ({ id: Long -> person = id }) else null,
+                    itemModifier = upToTab,
+                )
             }
         }
     }
+
+    // Réglages de la rangée de Reprendre, avec ce qu'ils valent en ce moment
+    val settings = buildList {
+        val (audioValue, audioDetail) = audioValue(audioChoices)
+        add(PauseSetting(SettingKind.AUDIO, "Audio", audioValue, audioDetail, open = false, focus = audioFocus) { showAudio = true })
+        val (subtitlesValue, subtitlesDetail) = subtitlesValue(subtitleChoices)
+        add(
+            PauseSetting(SettingKind.SUBTITLES, "Sous-titres", subtitlesValue, subtitlesDetail, open = panel == PausePanel.SUBTITLES, focus = subtitlesButtonFocus) {
+                panel = PausePanel.SUBTITLES
+            }
+        )
+        if (qualityChoice != null) {
+            val (qualityValue, qualityDetail) = qualityValue(qualityChoice)
+            add(
+                PauseSetting(SettingKind.QUALITY, "Qualité", qualityValue, qualityDetail, open = panel == PausePanel.QUALITY, focus = qualityButtonFocus) {
+                    panel = PausePanel.QUALITY
+                }
+            )
+        }
+    }
+
+    val view = PauseView(
+        info = info,
+        meta = meta,
+        position = position,
+        duration = duration,
+        absolute = absolute,
+        // Pendule qui avance pendant la pause (heure en haut, « fini vers », « Fin à »)
+        now = rememberNow(now),
+        settings = settings,
+        onResume = onResume,
+        onSeek = onSeek,
+        resumeFocus = resumeFocus,
+        tabs = tabs,
+        tab = tab,
+        panelOpen = panel != PausePanel.NONE,
+        tabFocus = tabFocus,
+        onTab = { option ->
+            tab = option
+            panel = PausePanel.NONE
+        },
+        buttons = buttonsFocus,
+        buttonsEntry = if (backFromAudio) audioFocus else resumeFocus,
+        below = when (panel) {
+            PausePanel.SUBTITLES -> subtitlesFocus
+            PausePanel.QUALITY -> qualityFocus
+            PausePanel.NONE -> tabFocus.getValue(tab)
+        },
+        onSkip = onSkip,
+        onQuit = onQuit,
+        content = content,
+    )
+    when (layoutTheme()) {
+        UiTheme.CLASSIC -> PauseClassic(view)
+        UiTheme.MOSAIC -> PauseMosaic(view)
+        UiTheme.CINEMA -> PauseCinema(view)
+        UiTheme.RAIL -> PauseRail(view)
+    }
+
     // Panneau Sous-titres / Qualité ouvert : Retour le referme (sans quitter la lecture)
     BackHandler(enabled = panel != PausePanel.NONE) {
         closedPanel = panel
         panel = PausePanel.NONE
     }
-    // Ouverture : focus dans le panneau ; fermeture par Retour : focus sur son icône.
-    // Une image d'attente : le panneau (ou l'icône) doit être affiché pour recevoir le focus.
+    // Ouverture : focus dans le panneau ; fermeture par Retour : focus sur son bouton.
+    // Une image d'attente : le panneau (ou le bouton) doit être affiché pour recevoir le focus.
     LaunchedEffect(panel) {
         withFrameNanos { }
         when (panel) {
@@ -477,74 +393,18 @@ fun PauseMenu(
             withFrameNanos { } // la rangée doit être affichée pour recevoir le focus
             if (runCatching { castFocus.requestFocus() }.isSuccess) return@LaunchedEffect
         }
+        // Retour des Réglages audio : sur « Audio » (la rangée, toute neuve, n'a pas de souvenir :
+        // c'est buttonsEntry qui l'y mène), sinon sur « Reprendre »
         runCatching { (if (backFromAudio) audioFocus else resumeFocus).requestFocus() }
     }
-}
-
-/** Logo du titre (sinon son nom), puis l'épisode « S02E03 · Static ». */
-@Composable
-private fun TitleBlock(meta: PlaybackMeta?, info: PlayInfo, absolute: (String?) -> String?, compact: Boolean) {
-    Column(Modifier.widthIn(max = 560.dp)) {
-        val logo = absolute(meta?.logo)
-        if (logo != null) {
-            AsyncImage(
-                model = logo,
-                contentDescription = meta?.title,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.BottomStart,
-                modifier = Modifier.heightIn(max = if (compact) 40.dp else 64.dp).widthIn(max = if (compact) 200.dp else 300.dp),
-            )
-        } else {
-            Text(
-                meta?.title ?: info.title.orEmpty(),
-                style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        meta?.subtitle?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.titleMedium,
-                color = Dim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
-}
-
-/**
- * Barre de lecture tvOS : piste blanche translucide, partie lue blanche,
- * petits creux aux débuts de chapitres ([marks] : 0..1).
- */
-@Composable
-private fun Scrubber(progress: Float, marks: List<Float>, modifier: Modifier) {
-    Canvas(modifier) {
-        val radius = CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(Color(0x40FFFFFF), cornerRadius = radius)
-        if (progress > 0f) drawRoundRect(Color.White, size = Size(size.width * progress, size.height), cornerRadius = radius)
-        // Creux de 2 px : on « voit » les chapitres sans surcharger la barre
-        val gap = 2.dp.toPx()
-        marks.forEach { mark ->
-            drawRect(Color(0xCC05080F), topLeft = Offset(size.width * mark - gap / 2, 0f), size = Size(gap, size.height))
-        }
-    }
-}
-
-/** Onglet texte : il s'active dès qu'il reçoit le focus (pas besoin de valider). Style commun : [GlassTab]. */
-@Composable
-private fun TabPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onFocus: () -> Unit) {
-    GlassTab(label, selected, onClick = onFocus, modifier = modifier, onFocus = onFocus)
 }
 
 /**
  * Chapitres en vignettes 16:9. Image du chapitre extraite par Jellyfin
  * si elle existe ; sinon (cas le plus courant : extraction désactivée
  * par défaut dans Jellyfin) l'aperçu « trickplay » à cet instant ; sinon
- * une carte sobre avec le numéro du chapitre.
+ * une carte sobre avec le numéro du chapitre. [itemModifier] : règles de
+ * focus de chaque vignette (Haut remonte à l'onglet).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -555,21 +415,37 @@ private fun ChaptersPanel(
     duration: Long,
     absolute: (String?) -> String?,
     onSeek: (Double) -> Unit,
+    itemModifier: Modifier,
 ) {
     val seconds = position / 1000.0
     val sorted = remember(chapters) { chapters.sortedBy { it.start } }
-    val current = sorted.indexOfLast { it.start <= seconds }.coerceAtLeast(0)
+    val current = chapterAt(sorted, seconds)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
     val tiles = rememberTrickplayTiles(trickplay)
-    // Téléphone : vignette plus petite, pour que le nom tienne sous la vignette
+    // Taille des vignettes par thème (planches A/B/C) ; Classique : celle d'avant,
+    // plus petite au téléphone pour que le nom tienne sous la vignette
+    val theme = layoutTheme()
     val phone = LocalScreen.current.isPhone
-    val thumbWidth = if (phone) 120.dp else 176.dp
+    val thumbWidth = when (theme) {
+        UiTheme.CINEMA -> 168.dp
+        UiTheme.RAIL -> 140.dp
+        UiTheme.MOSAIC -> 120.dp // tuiles de la planche C (spec : 120 × 68 dp)
+        UiTheme.CLASSIC -> if (phone) 120.dp else 176.dp
+    }
     val thumbHeight = thumbWidth * 9 / 16
+    // Cinéma et Mosaïque écrivent le chapitre sur l'image ; Rail et Classique dessous
+    val inside = theme == UiTheme.CINEMA || theme == UiTheme.MOSAIC
     LazyRow(
         state = listState,
         modifier = Modifier.focusRestorer(),
-        contentPadding = PaddingValues(horizontal = gutter, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (phone) 12.dp else 18.dp),
+        // 8 dp en haut et en bas : la vignette grossie au focus n'est pas rognée
+        contentPadding = PaddingValues(horizontal = gutter, vertical = if (theme == UiTheme.CLASSIC) 4.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            when (theme) {
+                UiTheme.CLASSIC -> if (phone) 12.dp else 18.dp
+                else -> 12.dp
+            }
+        ),
     ) {
         items(sorted.size, key = { sorted[it].index }) { i ->
             val chapter = sorted[i]
@@ -578,33 +454,51 @@ private fun ChaptersPanel(
             // Avancement dans le chapitre en cours (petite barre bleue sous l'image)
             val end = next ?: (duration / 1000.0)
             val within = if (isCurrent && end > chapter.start) ((seconds - chapter.start) / (end - chapter.start)).toFloat().coerceIn(0f, 1f) else 0f
+            // Thèmes refaits : « 5 · Mer de verre », puis « 58:05 · en cours »
+            val name = if (theme == UiTheme.CLASSIC) chapter.name else listOf("${i + 1}", chapter.name).filter { it.isNotBlank() }.joinToString(" · ")
+            val time = formatClock(chapter.start.toLong()) + if (isCurrent && theme != UiTheme.CLASSIC) " · en cours" else ""
             Column(Modifier.width(thumbWidth)) {
                 Surface(
                     onClick = { onSeek(chapter.start) },
-                    modifier = Modifier.width(thumbWidth).height(thumbHeight).tapToClick({ onSeek(chapter.start) }),
+                    modifier = itemModifier.width(thumbWidth).height(thumbHeight).tapToClick({ onSeek(chapter.start) }),
                     shape = ClickableSurfaceDefaults.shape(CardShape),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = if (theme == UiTheme.CLASSIC) 1.1f else 1.08f),
                     border = ClickableSurfaceDefaults.border(
                         focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CardShape),
                     ),
                     colors = ClickableSurfaceDefaults.colors(containerColor = ArrColors.Card, focusedContainerColor = ArrColors.Card),
                 ) {
                     ChapterThumb(chapter, i + 1, trickplay, next, absolute, tiles)
+                    if (inside) {
+                        // Voile en bas de l'image : le texte reste lisible sur une scène claire
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xE6050810)))
+                        )
+                        Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 9.dp)) {
+                            Text(name, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(time, style = MaterialTheme.typography.labelMedium, color = ArrColors.TextSecondary, maxLines = 1)
+                        }
+                    }
                     if (isCurrent) {
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66000000))) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(within).background(ArrColors.Accent))
                         }
                     }
                 }
-                Text(
-                    chapter.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isCurrent) ArrColors.AccentText else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                Text(formatClock(chapter.start.toLong()), style = MaterialTheme.typography.labelMedium, color = Dim)
+                if (!inside) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.labelLarge,
+                        // Classique : nom du chapitre lu en bleu (inchangé) ; thèmes refaits : seule la barre est bleue
+                        color = if (isCurrent && theme == UiTheme.CLASSIC) ArrColors.AccentText else Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Text(time, style = MaterialTheme.typography.labelMedium, color = if (theme == UiTheme.CLASSIC) Dim else ArrColors.TextSecondary)
+                }
             }
         }
     }
@@ -679,7 +573,12 @@ private fun InfoPanel(meta: PlaybackMeta?, info: PlayInfo) {
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun CastPanel(meta: PlaybackMeta?, modifier: Modifier = Modifier, onPerson: ((tmdbId: Long) -> Unit)? = null) {
+private fun CastPanel(
+    meta: PlaybackMeta?,
+    modifier: Modifier = Modifier,
+    onPerson: ((tmdbId: Long) -> Unit)? = null,
+    itemModifier: Modifier = Modifier, // règles de focus de chaque acteur (Haut remonte à l'onglet)
+) {
     LazyRow(
         modifier = modifier.focusRestorer(),
         contentPadding = PaddingValues(horizontal = gutter, vertical = 8.dp), // rond grossi au focus non coupé
@@ -692,7 +591,7 @@ private fun CastPanel(meta: PlaybackMeta?, modifier: Modifier = Modifier, onPers
                 val open = { person.tmdbId?.let { id -> onPerson?.invoke(id) }; Unit }
                 Surface(
                     onClick = open,
-                    modifier = Modifier.size(78.dp).tapToClick(open),
+                    modifier = itemModifier.size(78.dp).tapToClick(open),
                     shape = ClickableSurfaceDefaults.shape(CircleShape),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
                     border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CircleShape)),
@@ -729,6 +628,7 @@ internal fun TracksPanel(
     sidePadding: Dp = gutter,
     download: SubtitleDownload? = null,
     modifier: Modifier = Modifier, // menu pause : point d'accroche du focus (premier choix)
+    itemModifier: Modifier = Modifier, // menu pause : règles de focus de chaque carte (Haut → son bouton)
     onSelect: (TrackChoice?) -> Unit,
 ) {
     if (choices.isEmpty() && !allowOff) {
@@ -749,12 +649,13 @@ internal fun TracksPanel(
                         download.note ?: if (download.busy) "Bazarr cherche (jusqu’à 2-3 min, la lecture continue)" else "Chercher avec Bazarr",
                         selected = false,
                         supported = !download.busy,
+                        modifier = itemModifier,
                     ) { if (!download.busy) onClick() }
                 }
             }
             download.onSync?.let { onSync ->
                 item {
-                    OptionChip("⟲ Resynchro auto", "Recaler sur le son (Bazarr)", selected = false, supported = !download.busy) {
+                    OptionChip("⟲ Resynchro auto", "Recaler sur le son (Bazarr)", selected = false, supported = !download.busy, modifier = itemModifier) {
                         if (!download.busy) onSync()
                     }
                 }
@@ -762,12 +663,12 @@ internal fun TracksPanel(
             download.onShift?.let { onShift ->
                 val now = if (download.shiftMs == 0) "Pas de décalage" else "Décalage ${SubtitleShiftLogic.format(download.shiftMs)}"
                 item {
-                    OptionChip("− 0,5 s", "$now · plus tôt", selected = false, supported = true) {
+                    OptionChip("− 0,5 s", "$now · plus tôt", selected = false, supported = true, modifier = itemModifier) {
                         onShift(-SubtitleShiftLogic.STEP_MS)
                     }
                 }
                 item {
-                    OptionChip("+ 0,5 s", "$now · plus tard", selected = false, supported = true) {
+                    OptionChip("+ 0,5 s", "$now · plus tard", selected = false, supported = true, modifier = itemModifier) {
                         onShift(SubtitleShiftLogic.STEP_MS)
                     }
                 }
@@ -775,7 +676,7 @@ internal fun TracksPanel(
         }
         if (allowOff) {
             item {
-                OptionChip("Aucun", "Sous-titres désactivés", selected = choices.none { it.selected }, supported = true) { onSelect(null) }
+                OptionChip("Aucun", "Sous-titres désactivés", selected = choices.none { it.selected }, supported = true, modifier = itemModifier) { onSelect(null) }
             }
         }
         items(choices) { choice ->
@@ -784,6 +685,7 @@ internal fun TracksPanel(
                 if (choice.supported) choice.detail else (choice.detail + " · non lisible ici").trimStart(' ', '·'),
                 selected = choice.selected,
                 supported = choice.supported,
+                modifier = itemModifier,
             ) { if (choice.supported) onSelect(choice) }
         }
     }
@@ -797,7 +699,7 @@ internal fun TracksPanel(
  * s'y poser tout de suite.
  */
 @Composable
-private fun QualityPanel(choice: QualityChoice, focus: FocusRequester) {
+private fun QualityPanel(choice: QualityChoice, focus: FocusRequester, itemModifier: Modifier) {
     val target = choice.options.firstOrNull { it.quality == choice.current && it.available }
         ?: choice.options.firstOrNull { it.available }
     Row(
@@ -810,13 +712,32 @@ private fun QualityPanel(choice: QualityChoice, focus: FocusRequester) {
                 option.detail,
                 selected = option.quality == choice.current,
                 supported = option.available,
-                modifier = if (option == target) Modifier.focusRequester(focus) else Modifier,
+                modifier = itemModifier.then(if (option == target) Modifier.focusRequester(focus) else Modifier),
             ) { if (option.available) choice.onSelect(option.quality) }
         }
     }
 }
 
-/** Carte de choix « verre » : coche ✓ sur le choix en cours, blanche au focus. */
+/** Taille, forme, fond et liseré d'une carte de choix, selon le thème. [edge] : null, pas de liseré. */
+private class ChipLook(val width: Dp, val height: Dp, val shape: Shape, val container: Color, val edge: Color?)
+
+private fun chipLook(theme: UiTheme, selected: Boolean): ChipLook = when (theme) {
+    UiTheme.CINEMA -> ChipLook(280.dp, 64.dp, RoundedCornerShape(12.dp), if (selected) GlassStrong else Color(0x1FFFFFFF), null)
+    UiTheme.RAIL -> ChipLook(260.dp, 66.dp, RoundedCornerShape(10.dp), if (selected) Color(0xFF1A2232) else ArrColors.CardDeep, Color(0x14FFFFFF))
+    UiTheme.MOSAIC -> ChipLook(280.dp, 72.dp, RoundedCornerShape(14.dp), if (selected) Color(0x2EFFFFFF) else Color(0x14FFFFFF), null)
+    UiTheme.CLASSIC -> ChipLook(260.dp, 66.dp, CardShape, if (selected) GlassStrong else Glass, null)
+}
+
+/**
+ * Carte de choix (pistes, qualités) : coche ✓ sur le choix en cours,
+ * blanche au focus, texte grisé si la piste est illisible, dans tous les
+ * thèmes. Habillage de la carte selon le thème, comme les cartes de pistes
+ * des planches « Réglages audio » :
+ *  - Cinéma : verre, coins de 12 dp, 280 × 64 dp ;
+ *  - Rail : bleu nuit des panneaux et liseré, coins de 10 dp, 260 × 66 dp ;
+ *  - Mosaïque : tuile de verre léger, coins de 14 dp, 280 × 72 dp ;
+ *  - Classique : inchangée (verre, 260 × 66 dp).
+ */
 @Composable
 private fun OptionChip(
     title: String,
@@ -826,15 +747,20 @@ private fun OptionChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val look = chipLook(layoutTheme(), selected)
     Surface(
         onClick = onClick,
-        // 260 dp : « Audiodescription · Dolby Digital · Stéréo » tient sur une ligne
-        // avec les polices des thèmes 2.15, plus larges que l'ancienne police condensée
-        modifier = modifier.width(260.dp).height(66.dp).tapToClick(onClick),
-        shape = ClickableSurfaceDefaults.shape(CardShape),
+        // 260 dp au moins : « Audiodescription · Dolby Digital · Stéréo » tient sur une
+        // ligne avec les polices des thèmes 2.15, plus larges que l'ancienne police condensée
+        modifier = modifier.width(look.width).height(look.height).tapToClick(onClick),
+        shape = ClickableSurfaceDefaults.shape(look.shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = ClickableSurfaceDefaults.border(
+            border = look.edge?.let { Border(BorderStroke(1.dp, it), shape = look.shape) } ?: Border.None,
+            focusedBorder = Border.None,
+        ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) GlassStrong else Glass,
+            containerColor = look.container,
             contentColor = if (supported) Color.White else Color(0x66FFFFFF),
             focusedContainerColor = Color.White,
             focusedContentColor = Ink,

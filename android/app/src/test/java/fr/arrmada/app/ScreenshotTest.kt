@@ -102,6 +102,12 @@ import fr.arrmada.app.ui.player.HlsAudioChoice
 import fr.arrmada.app.ui.player.languageName
 import fr.arrmada.app.ui.profiles.ProfilesContent
 import fr.arrmada.app.ui.player.PauseMenu
+import fr.arrmada.app.ui.player.PlaybackMeta
+import fr.arrmada.app.ui.player.QualityChoice
+import fr.arrmada.app.data.Quality
+import fr.arrmada.app.data.QualityOption
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import fr.arrmada.app.ui.player.RecapScreen
 import fr.arrmada.app.data.Recap
 import fr.arrmada.app.data.WatchlistItem
@@ -351,8 +357,9 @@ class ScreenshotTest {
 
     @Test
     fun menuPause() {
+        // Référence du gabarit Classique (le thème par défaut est Cinéma : voir 52)
         captureRoboImage(shot("03-menu-pause")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play,
                     meta = dune.toMeta(),
@@ -367,6 +374,64 @@ class ScreenshotTest {
             }
         }
     }
+
+    // ── Menu pause, un gabarit par thème ──
+
+    /** Les trois qualités proposées par le serveur (Original choisie). */
+    private val pauseQualities = listOf(
+        QualityOption(Quality.ORIGINAL, "Original", "2160p · Dolby Vision", url = "", hls = false),
+        QualityOption(Quality.HD_HDR, "1080p HDR · 20 Mb/s", "Converti par Jellyfin, HDR10 gardé", url = "", hls = true),
+        QualityOption(Quality.HD_SDR, "1080p SDR · 20 Mb/s", "Converti par Jellyfin, pour un réseau lent", url = "", hls = true),
+    )
+
+    /**
+     * Menu pause d'un thème, posé sur une image (le film en pause) pour juger
+     * la lisibilité comme sur la télé ; heure figée à 20:47.
+     */
+    private fun pauseShot(name: String, theme: UiTheme, meta: PlaybackMeta = dune.toMeta(), initialTab: String? = null) {
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-pause", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    PauseMenu(
+                        info = play, meta = meta, position = 2_530_000, duration = 9_300_000, tracks = sampleTracks(),
+                        absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
+                        quality = QualityChoice(pauseQualities, Quality.ORIGINAL) {},
+                        initialTab = initialTab,
+                        now = evening,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun menuPauseCinema() = pauseShot("52-menu-pause-cinema", UiTheme.CINEMA)
+
+    @Test
+    fun menuPauseCinemaTitreLong() =
+        // 40 lettres, sans logo : le titre passe sur deux lignes sans pousser la barre hors de l'écran
+        pauseShot("53-menu-pause-cinema-titre-long", UiTheme.CINEMA, dune.toMeta().copy(title = "Les Aventures extraordinaires d'Adèle B."))
+
+    @Test
+    fun menuPauseRail() = pauseShot("54-menu-pause-rail", UiTheme.RAIL)
+
+    @Test
+    fun menuPauseMosaique() = pauseShot("55-menu-pause-mosaique", UiTheme.MOSAIC)
+
+    @Test
+    fun menuPauseMosaiqueTitreLong() =
+        pauseShot("56-menu-pause-mosaique-titre-long", UiTheme.MOSAIC, dune.toMeta().copy(title = "Les Aventures extraordinaires d'Adèle B."))
+
+    @Test
+    fun menuPauseSousTitresCinema() = pauseShot("57-sous-titres-cinema", UiTheme.CINEMA, initialTab = "Sous-titres")
+
+    @Test
+    fun menuPauseSousTitresRail() = pauseShot("57-sous-titres-rail", UiTheme.RAIL, initialTab = "Sous-titres")
+
+    @Test
+    fun menuPauseSousTitresMosaique() = pauseShot("57-sous-titres-mosaique", UiTheme.MOSAIC, initialTab = "Sous-titres")
 
     /** Pistes d'un film : Atmos (anglais), DD+ 5.1 VFF choisie, DTS-HD VFQ illisible ; sous-titres. */
     private fun sampleTracks(): Tracks {
@@ -404,7 +469,7 @@ class ScreenshotTest {
         val amp = AmpDevice(name = "Yamaha RX-A6A", online = true, power = "on", volumePct = 58, actualDb = -26.5,
             soundProgram = "surr_decoder", dialogLevel = 1, adaptiveDrc = false, extraBass = true, subwooferVolume = 2)
         captureRoboImage(shot("05-reglages-audio-cinema")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
@@ -414,6 +479,38 @@ class ScreenshotTest {
             }
         }
     }
+
+    /** Réglages audio d'un thème : salle de cinéma 7.2.2, ampli Yamaha allumé, Atmos lu. */
+    private fun audioShot(name: String, theme: UiTheme) {
+        val tracks = sampleTracks()
+        val advice = SoundAdvisor.advise(SoundAdvisor.layout("7.2.2"), selectedSound(tracks, "TrueHD Atmos"))
+        val amp = AmpDevice(name = "Yamaha RX-A6A", online = true, power = "on", volumePct = 58, actualDb = -26.5,
+            soundProgram = "surr_decoder", dialogLevel = 1, adaptiveDrc = false, extraBass = true, subwooferVolume = 2)
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-pause", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    PauseMenu(
+                        info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
+                        absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
+                        audio = AudioContext("Salle de cinéma · enceintes 7.2.2", true, advice, auto = true,
+                            place = "Salle de cinéma", speakers = "7.2.2"),
+                        amp = amp, audioOpen = true,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun reglagesAudioThemeCinema() = audioShot("58-reglages-audio-cinema", UiTheme.CINEMA)
+
+    @Test
+    fun reglagesAudioThemeRail() = audioShot("58-reglages-audio-rail", UiTheme.RAIL)
+
+    @Test
+    fun reglagesAudioThemeMosaique() = audioShot("58-reglages-audio-mosaique", UiTheme.MOSAIC)
 
     @Test
     fun reglagesAudioFluxConverti() {
@@ -427,7 +524,7 @@ class ScreenshotTest {
             AudioTrack(index = 3, language = "fre", codec = "ac3", channels = 2, title = "Audiodescription"),
         )
         captureRoboImage(shot("42-reglages-audio-flux-converti")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
@@ -442,7 +539,7 @@ class ScreenshotTest {
     @Test
     fun menuPauseSousTitres() {
         captureRoboImage(shot("39-menu-pause-sous-titres")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = sampleTracks(),
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
@@ -458,7 +555,7 @@ class ScreenshotTest {
         val tracks = sampleTracks()
         val advice = SoundAdvisor.advise(null, selectedSound(tracks, null))
         captureRoboImage(shot("18-reglages-audio-sans-ampli")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 PauseMenu(
                     info = play, meta = dune.toMeta(), position = 2_530_000, duration = 9_300_000, tracks = tracks,
                     absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
@@ -581,11 +678,11 @@ class ScreenshotTest {
     fun lecteurIntroEtSuivant() {
         val next = UpNext(PlayRequest("episode", 280619, 2, 5), "S02E05", "Home", "https://img/next")
         captureRoboImage(shot("13-lecteur-intro-suivant")) {
-            ArrMadaTheme {
+            ArrMadaTheme(UiTheme.CLASSIC) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF203040))) {
                     Column(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp)) {
                         SkipButton("Passer l’intro")
-                        Box(Modifier.padding(top = 24.dp)) { UpNextCard(next, 7) { it } }
+                        Box(Modifier.padding(top = 24.dp)) { UpNextCard(next, 7, absolute = { it }) }
                     }
                 }
             }
@@ -865,7 +962,73 @@ class ScreenshotTest {
         )
         val recap = Recap(seriesTitle = "The Expanse", previous = previous, awayDays = 12, fanart = "https://img/fanart-expanse")
         captureRoboImage(shot("40-precedemment-dans")) {
-            ArrMadaTheme { RecapScreen(recap, "S02E05", noAbsolute, onStart = {}, onReplayPrevious = {}, onExit = {}) }
+            ArrMadaTheme(UiTheme.CLASSIC) { RecapScreen(recap, "S02E05", noAbsolute, onStart = {}, onReplayPrevious = {}, onExit = {}) }
         }
     }
+
+    // ── Pendant la lecture, un habillage par thème ──
+
+    /** « Passer l'intro », « Passer en 1080p ? » et « Épisode suivant », posés en bas à droite comme dans le lecteur. */
+    private fun cardsShot(name: String, theme: UiTheme) {
+        val next = UpNext(PlayRequest("episode", 280619, 2, 5), "S02E05", "Apogée", "https://img/next")
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-lecture", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Column(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 28.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+                    ) {
+                        SkipButton("Passer l’intro")
+                        fr.arrmada.app.ui.player.QualityCard(
+                            "Le réseau ne suit pas ce fichier 4K. Passer en 1080p ?",
+                            accept = "Passer en 1080p", decline = "Non merci", onAccept = {}, onDecline = {},
+                        )
+                        UpNextCard(next, 7, absolute = { it }, show = "The Expanse")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Note Trakt de fin de film : déjà noté 3,5 ★ (revisionnage). */
+    private fun ratingShot(name: String, theme: UiTheme) {
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(model = "https://img/backdrop-lecture", contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    fr.arrmada.app.ui.player.RatingCard(
+                        fr.arrmada.app.data.TraktStep("movie", "Ce film", current = 7), position = 0, count = 1,
+                        onRate = {}, onSkip = {}, title = "Dune", poster = "https://img/poster-dune",
+                    )
+                }
+            }
+        }
+    }
+
+    /** « Précédemment dans » : The Expanse, pas regardée depuis 12 jours. */
+    private fun recapShot(name: String, theme: UiTheme) {
+        val previous = EpisodeInfo(
+            seasonNumber = 2, episodeNumber = 4, title = "Retour sur Cérès", hasFile = true,
+            overview = "Holden et l’équipage du Rocinante reviennent sur Cérès, où la station est en pleine révolte. " +
+                "Miller enquête sur la disparition de Julie Mao et découvre un lien avec la protomolécule.",
+        )
+        val recap = Recap(seriesTitle = "The Expanse", previous = previous, awayDays = 12, fanart = "https://img/fanart-expanse")
+        captureRoboImage(shot(name)) {
+            ArrMadaTheme(theme) { RecapScreen(recap, "S02E05", noAbsolute, onStart = {}, onReplayPrevious = {}, onExit = {}) }
+        }
+    }
+
+    @Test fun cartesLectureCinema() = cardsShot("59-cartes-lecture-cinema", UiTheme.CINEMA)
+    @Test fun cartesLectureRail() = cardsShot("59-cartes-lecture-rail", UiTheme.RAIL)
+    @Test fun cartesLectureMosaique() = cardsShot("59-cartes-lecture-mosaique", UiTheme.MOSAIC)
+    @Test fun noteTraktCinema() = ratingShot("59-note-trakt-cinema", UiTheme.CINEMA)
+    @Test fun noteTraktRail() = ratingShot("59-note-trakt-rail", UiTheme.RAIL)
+    @Test fun noteTraktMosaique() = ratingShot("59-note-trakt-mosaique", UiTheme.MOSAIC)
+    @Test fun precedemmentCinema() = recapShot("60-precedemment-cinema", UiTheme.CINEMA)
+    @Test fun precedemmentRail() = recapShot("60-precedemment-rail", UiTheme.RAIL)
+    @Test fun precedemmentMosaique() = recapShot("60-precedemment-mosaique", UiTheme.MOSAIC)
 }

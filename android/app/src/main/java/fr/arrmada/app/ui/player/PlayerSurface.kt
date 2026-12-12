@@ -618,6 +618,7 @@ internal fun PlayerSurface(
             absolute = app.api::absolute,
             onAcceptQuality = streams::acceptQualityCard,
             onDeclineQuality = streams::declineQualityCard,
+            showTitle = meta?.title,
         )
 
         // Menu pause façon Apple TV
@@ -638,7 +639,10 @@ internal fun PlayerSurface(
                 onSelectTrack = { type, choice -> trackChooser.select(type, choice) },
                 onQuit = { leave(onExit) },
                 onSkip = { seconds -> player.seekTo((player.currentPosition + seconds * 1000L).coerceAtLeast(0)) },
-                audio = AudioContext(roomSound.room, roomSound.hasAmp, advice, roomSound.autoSound),
+                audio = AudioContext(
+                    roomSound.room, roomSound.hasAmp, advice, roomSound.autoSound,
+                    place = roomSound.place, speakers = roomSound.layout?.label,
+                ),
                 amp = roomSound.amp,
                 onAmp = roomSound::ampCommand,
                 onAuto = { on ->
@@ -686,6 +690,8 @@ internal fun PlayerSurface(
                 count = session.steps.size,
                 onRate = { rate(it) },
                 onSkip = { rate(null) },
+                title = meta?.title,
+                poster = app.api.absolute(meta?.poster),
             )
         }
     }
