@@ -388,16 +388,23 @@ class ScreenshotTest {
      * Menu pause d'un thème, posé sur une image (le film en pause) pour juger
      * la lisibilité comme sur la télé ; heure figée à 20:47.
      */
-    private fun pauseShot(name: String, theme: UiTheme, meta: PlaybackMeta = dune.toMeta(), initialTab: String? = null) {
+    private fun pauseShot(
+        name: String,
+        theme: UiTheme,
+        meta: PlaybackMeta = dune.toMeta(),
+        initialTab: String? = null,
+        tracks: Tracks = sampleTracks(),
+        currentQuality: Quality = Quality.ORIGINAL,
+    ) {
         captureRoboImage(shot(name)) {
             ArrMadaTheme(theme) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     AsyncImage(model = "https://img/backdrop-pause", contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     PauseMenu(
-                        info = play, meta = meta, position = 2_530_000, duration = 9_300_000, tracks = sampleTracks(),
+                        info = play, meta = meta, position = 2_530_000, duration = 9_300_000, tracks = tracks,
                         absolute = noAbsolute, onResume = {}, onSeek = {}, onSelectTrack = { _, _ -> },
-                        quality = QualityChoice(pauseQualities, Quality.ORIGINAL) {},
+                        quality = QualityChoice(pauseQualities, currentQuality) {},
                         initialTab = initialTab,
                         now = evening,
                     )
@@ -413,6 +420,11 @@ class ScreenshotTest {
     fun menuPauseCinemaTitreLong() =
         // 40 lettres, sans logo : le titre passe sur deux lignes sans pousser la barre hors de l'écran
         pauseShot("53-menu-pause-cinema-titre-long", UiTheme.CINEMA, dune.toMeta().copy(title = "Les Aventures extraordinaires d'Adèle B."))
+
+    @Test
+    fun menuPauseCinemaValeursLongues() =
+        // Trois valeurs longues : chaque pastille garde son nom et le début de sa valeur (largeur partagée)
+        pauseShot("61-menu-pause-cinema-valeurs-longues", UiTheme.CINEMA, tracks = longValueTracks(), currentQuality = Quality.HD_HDR)
 
     @Test
     fun menuPauseRail() = pauseShot("54-menu-pause-rail", UiTheme.RAIL)
@@ -434,6 +446,18 @@ class ScreenshotTest {
     fun menuPauseSousTitresMosaique() = pauseShot("57-sous-titres-mosaique", UiTheme.MOSAIC, initialTab = "Sous-titres")
 
     /** Pistes d'un film : Atmos (anglais), DD+ 5.1 VFF choisie, DTS-HD VFQ illisible ; sous-titres. */
+    /** Pistes sans langue au nom long (commentaire, sous-titres SME) : les valeurs les plus longues du menu pause. */
+    private fun longValueTracks(): Tracks {
+        val audio = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).setChannelCount(6).setLabel("Commentaire audio du réalisateur").build()
+        val text = Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).setLabel("Sous-titres pour sourds et malentendants").build()
+        return Tracks(
+            listOf(
+                Tracks.Group(TrackGroup(audio), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+                Tracks.Group(TrackGroup(text), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+            )
+        )
+    }
+
     private fun sampleTracks(): Tracks {
         fun audio(mime: String, lang: String, channels: Int, label: String? = null) =
             Format.Builder().setSampleMimeType(mime).setLanguage(lang).setChannelCount(channels).setLabel(label).build()

@@ -259,8 +259,16 @@ internal fun settingIcon(kind: SettingKind): ImageVector = when (kind) {
 internal fun kickerStyle() = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp)
 
 /**
+ * Ce que fait la touche Retour, pour son rappel à l'écran : un panneau ouvert
+ * (Sous-titres, Qualité) se referme, sinon on quitte la lecture.
+ */
+internal fun backAction(view: PauseView): String =
+    if (view.panelOpen) "Fermer le panneau" else "Quitter la lecture"
+
+/**
  * Haut de l'écran des thèmes refaits : [status] à gauche (« En pause »),
- * à droite le rappel « Retour · Quitter la lecture » et l'heure.
+ * à droite le rappel de Retour (« Quitter la lecture », ou « Fermer le
+ * panneau » panneau ouvert) et l'heure.
  */
 @Composable
 internal fun PauseTopBar(view: PauseView, modifier: Modifier = Modifier, status: @Composable RowScope.() -> Unit) {
@@ -270,7 +278,7 @@ internal fun PauseTopBar(view: PauseView, modifier: Modifier = Modifier, status:
     ) {
         status()
         Box(Modifier.weight(1f))
-        KeyHint("Retour", "Quitter la lecture")
+        KeyHint("Retour", backAction(view))
         Text(view.clock, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.padding(start = 20.dp))
     }
 }

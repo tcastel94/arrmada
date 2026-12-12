@@ -224,6 +224,7 @@ fun PauseMenu(
     var person by remember { mutableStateOf<Long?>(null) }
     var download by remember { mutableStateOf<DownloadTarget?>(null) }
     var backFromPerson by remember { mutableStateOf(false) } // au retour, le focus revient sur la distribution
+    var openedPerson by remember { mutableStateOf<Long?>(null) } // acteur ouvert : c'est lui qui retrouve le focus au retour
     val shownPerson = person
     if (shownPerson != null && repository != null) {
         val context = LocalContext.current
@@ -271,6 +272,7 @@ fun PauseMenu(
     val resumeFocus = remember { FocusRequester() }
     val buttonsFocus = remember { FocusRequester() } // rangée de réglages (Haut depuis les onglets)
     val castFocus = remember { FocusRequester() } // rangée Distribution (retour de la filmographie)
+    val personFocus = remember { FocusRequester() } // l'acteur dont on revient (retour de la filmographie)
 
     // Haut depuis la rangée de l'onglet : l'onglet ; depuis un panneau : son bouton
     // (un onglet refermerait le panneau sous le focus)
@@ -298,8 +300,10 @@ fun PauseMenu(
                 PauseTab.CAST -> CastPanel(
                     meta,
                     Modifier.focusRequester(castFocus),
-                    onPerson = if (repository != null) ({ id: Long -> person = id }) else null,
+                    onPerson = if (repository != null) ({ id: Long -> openedPerson = id; person = id }) else null,
                     itemModifier = upToTab,
+                    returnTo = openedPerson,
+                    returnFocus = personFocus,
                 )
             }
         }
@@ -391,6 +395,8 @@ fun PauseMenu(
             // Retour de la filmographie : l'onglet Distribution est resté affiché, le focus y revient
             backFromPerson = false
             withFrameNanos { } // la rangée doit être affichée pour recevoir le focus
+            // L'acteur ouvert (la rangée, toute neuve, n'a pas de souvenir : sans ça, le premier acteur)
+            if (runCatching { personFocus.requestFocus() }.isSuccess) return@LaunchedEffect
             if (runCatching { castFocus.requestFocus() }.isSuccess) return@LaunchedEffect
         }
         // Retour des Réglages audio : sur « Audio » (la rangée, toute neuve, n'a pas de souvenir :
@@ -578,20 +584,29 @@ private fun CastPanel(
     modifier: Modifier = Modifier,
     onPerson: ((tmdbId: Long) -> Unit)? = null,
     itemModifier: Modifier = Modifier, // règles de focus de chaque acteur (Haut remonte à l'onglet)
+    returnTo: Long? = null, // acteur dont on revient (filmographie) : il porte [returnFocus]
+    returnFocus: FocusRequester? = null,
 ) {
+    val cast = meta?.cast.orEmpty().take(20)
+    // Une rangée défilante ne dessine que ce qui est à l'écran : on la replace pour que l'acteur
+    // dont on revient y soit, avec deux voisins à sa gauche (les trois premiers : rangée au début)
+    val back = cast.indexOfFirst { it.tmdbId != null && it.tmdbId == returnTo }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (back - 2).coerceAtLeast(0))
     LazyRow(
+        state = listState,
         modifier = modifier.focusRestorer(),
         contentPadding = PaddingValues(horizontal = gutter, vertical = 8.dp), // rond grossi au focus non coupé
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        items(meta?.cast.orEmpty().take(20)) { person ->
+        items(cast) { person ->
             Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // Toujours focusable (c'est ce qui fait défiler la rangée à la télécommande) ;
                 // OK ouvre la filmographie quand l'acteur est connu de TMDB
                 val open = { person.tmdbId?.let { id -> onPerson?.invoke(id) }; Unit }
+                val anchor = if (returnFocus != null && person.tmdbId != null && person.tmdbId == returnTo) Modifier.focusRequester(returnFocus) else Modifier
                 Surface(
                     onClick = open,
-                    modifier = itemModifier.size(78.dp).tapToClick(open),
+                    modifier = itemModifier.then(anchor).size(78.dp).tapToClick(open),
                     shape = ClickableSurfaceDefaults.shape(CircleShape),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
                     border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CircleShape)),

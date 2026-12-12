@@ -42,6 +42,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.CompositionLocalProvider
 import fr.arrmada.app.ui.home.LocalWallClock
+import fr.arrmada.app.data.Api
+import fr.arrmada.app.data.Prefs
+import fr.arrmada.app.data.Repository
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -306,6 +309,18 @@ abstract class RemoteHarness {
         )
     }
 
+    /** Pistes sans langue, au nom long (commentaire, sous-titres SME) : les valeurs les plus longues du menu. */
+    protected fun longTracks(): Tracks {
+        val audio = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).setChannelCount(6).setLabel("Commentaire audio du réalisateur").build()
+        val text = Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).setLabel("Sous-titres pour sourds et malentendants").build()
+        return Tracks(
+            listOf(
+                Tracks.Group(TrackGroup(audio), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+                Tracks.Group(TrackGroup(text), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+            )
+        )
+    }
+
     /**
      * Le menu pause de Dune dans [theme], comme à l'appui sur OK pendant la
      * lecture. [chapters] : fichier avec chapitres ; [quality] : plusieurs
@@ -320,8 +335,12 @@ abstract class RemoteHarness {
         audio: AudioContext? = null,
         amp: AmpDevice? = null,
         wallClock: (() -> LocalDateTime)? = null,
+        withRepository: Boolean = false, // OK sur un acteur ouvre sa filmographie (sans serveur : « indisponible »)
+        tracks: Tracks = pauseTracks(),
+        currentQuality: Quality = Quality.ORIGINAL,
     ) {
         val info = if (chapters) pausePlay else pausePlay.copy(chapters = emptyList())
+        val repository = if (withRepository) Repository(Api(Prefs(RuntimeEnvironment.getApplication()))) else null
         rule.setContent {
             // wallClock : l'heure n'est plus imposée, le menu la lit à l'horloge (que le test fait avancer)
             CompositionLocalProvider(LocalWallClock provides (wallClock ?: { LocalDateTime.now() })) {
@@ -331,7 +350,7 @@ abstract class RemoteHarness {
                         meta = meta,
                         position = 2_530_000L,
                         duration = 9_300_000L,
-                        tracks = pauseTracks(),
+                        tracks = tracks,
                         absolute = { it },
                         onResume = { resumedPause++ },
                         onSeek = { seeks += it },
@@ -339,7 +358,8 @@ abstract class RemoteHarness {
                         audio = audio,
                         amp = amp,
                         audioOpen = audioOpen,
-                        quality = QualityChoice(if (quality) qualities else qualities.take(1), Quality.ORIGINAL) {},
+                        quality = QualityChoice(if (quality) qualities else qualities.take(1), currentQuality) {},
+                        repository = repository,
                         now = if (wallClock != null) null else evening,
                     )
                 }
@@ -379,9 +399,12 @@ abstract class RemoteHarness {
     /** L'élément qui a le focus (il doit y en avoir un, et un seul). */
     protected fun focused() = rule.onNode(isFocused())
 
-    /** Mise en page du texte affiché (lignes, « … », débordement) : dit si un libellé est coupé. */
+    /**
+     * Mise en page du texte affiché (lignes, « … », débordement) : dit si un libellé est coupé.
+     * Arbre non fusionné : le texte lui-même, même dans un bouton qui regroupe plusieurs textes.
+     */
     protected fun textLayout(text: String): TextLayoutResult {
-        val node = rule.onNode(hasText(text)).fetchSemanticsNode()
+        val node = rule.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         return layouts.single()

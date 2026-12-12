@@ -69,7 +69,8 @@ internal fun PauseClassic(view: PauseView) {
         // ── En haut à droite (TV) : rappel discret de la touche Retour ──
         if (!touch) {
             Text(
-                "Retour pour quitter la lecture",
+                // « Retour pour quitter la lecture », ou « … fermer le panneau » panneau ouvert
+                "Retour pour " + backAction(view).replaceFirstChar { it.lowercase() },
                 style = MaterialTheme.typography.labelMedium,
                 color = Dim,
                 modifier = Modifier.align(Alignment.TopEnd).padding(end = gutter, top = 28.dp),

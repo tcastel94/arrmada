@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Appli TV : finitions du menu pause (APK 2.16.1)
+
+Les quatre petits défauts relevés à la relecture de la 2.16.0, plus un vrai défaut de télécommande trouvé en écrivant leurs tests.
+
+#### Fixed
+- **Retour de la filmographie d'un acteur** (onglet Distribution du menu pause) : le focus revient sur l'acteur qu'on avait ouvert. Avant, il retombait sur le premier de la rangée, dans tous les thèmes
+- **Rappel de la touche Retour** en haut du menu pause : « Fermer le panneau » quand le panneau Sous-titres ou Qualité est ouvert (Retour le referme), « Quitter la lecture » sinon. Avant, il annonçait toujours « Quitter la lecture », Classique compris
+- **Thème Cinéma, pastilles Audio / Sous-titres / Qualité** : la largeur se partage équitablement. Avec des valeurs longues (« Commentaire audio du réalisateur »), chaque pastille garde son nom entier et le début de sa valeur ; avant, la dernière (Qualité) était écrasée jusqu'à ne montrer que « … »
+- **Thème Mosaïque, cartes sur l'image** (Épisode suivant, Passer en 1080p ?) : liseré gris translucide au lieu d'un liseré légèrement bleu ; le bleu reste réservé à ce qui avance
+
+#### Tests
+- 21 nouveaux tests « télécommande » (191 au total) : rappel de Retour panneau ouvert et fermé, Retour du panneau Qualité, Haut depuis un choix de panneau, Haut depuis la distribution, retour de filmographie sur le bon acteur (quatre thèmes), valeurs longues en Cinéma ; un test vérifie qu'aucun liseré de carte n'est bleuté. Capture 61 : menu pause Cinéma avec trois valeurs longues
+
 ### Appli TV : menu pause aux couleurs du thème (APK 2.16.0)
 
 Le menu pause et ce qui s'affiche par-dessus le film suivent maintenant le thème choisi dans *Réglages › Thème*, comme l'accueil et la fiche film. Ce que tu avais relevé : « tu n'as pas du tout touché le menu pause ». Classique ne change pas, au pixel près.

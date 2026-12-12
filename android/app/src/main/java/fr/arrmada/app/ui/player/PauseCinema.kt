@@ -18,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -107,10 +109,10 @@ internal fun PauseCinema(view: PauseView) {
                 }
 
                 // ── Réglages : Reprendre, puis chacun avec sa valeur ──
-                Row(
-                    Modifier.padding(top = 14.dp).pauseButtons(view),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Partage équitable de la largeur : des valeurs longues n'écrasent plus la dernière pastille
+                FairShareRow(
+                    spacing = 10.dp,
+                    modifier = Modifier.padding(top = 14.dp).pauseButtons(view),
                 ) {
                     CinemaPill(
                         label = "Reprendre",
@@ -147,6 +149,47 @@ internal fun PauseCinema(view: PauseView) {
             // ── Rangée de l'onglet, ou panneau ouvert (pleine largeur : elle défile jusqu'au bord) ──
             Box(Modifier.fillMaxWidth().height(158.dp).padding(top = 12.dp)) {
                 view.content()
+            }
+        }
+    }
+}
+
+/**
+ * Rangée des pastilles de réglage, largeur partagée équitablement (comme un
+ * ordonnanceur qui partage le CPU) : la première pastille (Reprendre) garde
+ * sa taille ; chaque autre reçoit la place qu'elle demande si elle le peut, et
+ * ce qui reste est réparti à parts égales entre celles qui en voudraient plus.
+ *
+ * Pourquoi pas une simple Row : elle sert les pastilles dans l'ordre, et la
+ * dernière (Qualité) prend ce qui reste, quitte à ne garder que « … ». Ici,
+ * avec trois valeurs longues, chacune garde son nom entier et le début de sa
+ * valeur ; une seule valeur longue s'affiche en entier tant qu'il y a la place.
+ */
+@Composable
+private fun FairShareRow(spacing: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val first = measurables.first().measure(loose)
+        val rest = measurables.drop(1)
+        // Ce que chaque pastille demande : sa largeur naturelle, valeur entière
+        val wants = rest.map { it.maxIntrinsicWidth(loose.maxHeight) }
+        var left = (constraints.maxWidth - first.width - gap * rest.size).coerceAtLeast(0)
+        // Des plus petites demandes aux plus grandes : une demande sous la part
+        // équitable est servie en entier, et son reste profite aux suivantes
+        val shares = IntArray(rest.size)
+        val order = rest.indices.sortedBy { wants[it] }
+        order.forEachIndexed { served, i ->
+            shares[i] = minOf(wants[i], left / (order.size - served))
+            left -= shares[i]
+        }
+        val placed = listOf(first) + rest.mapIndexed { i, m -> m.measure(loose.copy(maxWidth = shares[i])) }
+        val height = placed.maxOf { it.height }
+        layout(placed.sumOf { it.width } + gap * rest.size, height) {
+            var x = 0
+            placed.forEach { p ->
+                p.placeRelative(x, (height - p.height) / 2) // centrées en hauteur
+                x += p.width + gap
             }
         }
     }
