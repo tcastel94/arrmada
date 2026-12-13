@@ -17,6 +17,7 @@ from app.models.cast import CastDevice  # noqa: E402, F401
 from app.models.device import Device  # noqa: E402, F401
 from app.models.duplicate import DuplicateGroup  # noqa: E402, F401
 from app.models.family_profile import FamilyProfile  # noqa: E402, F401
+from app.models.guest_share import GuestShare, TitleList  # noqa: E402, F401
 from app.models.local_series import LocalSeries  # noqa: E402, F401
 from app.models.media import MediaItem  # noqa: E402, F401
 from app.models.movie_rating import MovieRating  # noqa: E402, F401
@@ -28,6 +29,7 @@ from app.models.saga_order import SagaOrder  # noqa: E402, F401
 from app.models.service import HealthEvent, Service  # noqa: E402, F401
 from app.models.subtitle_search import SubtitleSearch  # noqa: E402, F401
 from app.models.track_preference import TrackPreference  # noqa: E402, F401
+from app.models.trakt_account import TraktAccount  # noqa: E402, F401
 from app.models.translation import MediaTranslation  # noqa: E402, F401
 from app.models.tv_request import TvRequest  # noqa: E402, F401
 from app.models.video_root import VideoRoot  # noqa: E402, F401
@@ -54,6 +56,7 @@ __all__ = [
     "TvRequest",
     "TrackPreference",
     "FamilyProfile",
+    "GuestShare",
     "VideoRoot",
     "LocalSeries",
     "SubtitleSearch",

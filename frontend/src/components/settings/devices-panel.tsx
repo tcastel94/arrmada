@@ -30,6 +30,7 @@ import { EmptyState, ErrorState } from "@/components/shared/empty-state";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
 import { DeviceRow } from "@/components/settings/device-row";
 import { KioskSection } from "@/components/settings/kiosk-section";
+import { ScreenLayoutSection } from "@/components/settings/screen-layout-section";
 import { FormField } from "@/components/settings/form-field";
 import { useStickyValue } from "@/components/settings/use-sticky-value";
 import { ROOM_META } from "@/components/remote/yamaha-audio";
@@ -231,6 +232,10 @@ export function DevicesPanel() {
                                 }
                             }}
                         />
+                    )}
+                    {shownEditing?.kind === "screen" && (
+                        // Widgets par créneau horaire (ADR-023)
+                        <ScreenLayoutSection key={`layout-${shownEditing.id}`} device={shownEditing} />
                     )}
                     {shownEditing?.kind === "screen" && (
                         // État à jour (verrouillée, mot de passe réglé) : la liste, pas l'instantané du dialogue

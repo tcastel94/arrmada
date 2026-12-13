@@ -253,8 +253,27 @@ class Repository(private val api: Api) {
         api.post("/api/kodi/actions/subtitles", body, slow = true)
 
     /** Lecture en cours → écran d'appoint de la pièce (tablette sous la TV). */
+    /** Trakt (ADR-022) : notes à proposer en fin de lecture pour le profil qui regarde. */
+    suspend fun traktPrompt(kind: String, id: Long, season: Int, episode: Int): TraktPrompt =
+        api.get(TraktLogic.promptPath(kind, id, season, episode))
+
+    /** Trakt : mes notes d'un film (TMDB) ou d'une série (TVDB), pour la fiche. */
+    suspend fun traktRatings(movie: Boolean, id: Long): TraktMyRatings = api.get(TraktLogic.ratingsPath(movie, id))
+
+    /** Trakt : envoie une note (1 à 10) ; renvoie la phrase à afficher (« Noté 4 ★ sur Trakt »). */
+    suspend fun traktRate(body: TraktRateBody): TraktRateResult = api.post("/api/trakt/rate", body)
+
     suspend fun scrobble(payload: Scrobble) {
         api.post<kotlinx.serialization.json.JsonObject, Scrobble>("/api/kodi/scrobble", payload)
+    }
+
+    /**
+     * Journal de lecture (PlaybackJournal) : ce que le lecteur a fait, pour
+     * comprendre une panne de son ou d'image depuis le serveur. Un serveur
+     * plus ancien répond 403 / 404 : l'appelant l'ignore.
+     */
+    suspend fun playerLog(report: PlayerReport) {
+        api.post<kotlinx.serialization.json.JsonObject, PlayerReport>("/api/tv/player-log", report)
     }
 
     /** Menu pause : Bazarr recale le sous-titre sur le son (ffsubsync), 45 s au plus. */
@@ -309,12 +328,10 @@ class Repository(private val api: Api) {
     suspend fun ampControl(action: String, value: kotlinx.serialization.json.JsonElement?): ActionResult =
         api.post("/api/yamaha/control", AmpControl(action, value))
 
-    // ── Événements, caméra, tableau de bord, bande-annonce ──
+    // ── Événements, caméra, bande-annonce ──
     suspend fun events(sinceId: Long): EventsPage = api.get("/api/events/recent?since_id=$sinceId")
 
     suspend fun cameraSnapshot(id: Int): CameraSnapshot = api.get("/api/cameras/snapshot/$id")
-
-    suspend fun dashboard(): Dashboard = api.get("/api/kodi/dashboard")
 
     // ── Téléphone / tablette : envoyer un titre sur une TV ──
     suspend fun playTargets(): List<PlayTarget> = api.get<PlayTargets>("/api/tv/targets").items

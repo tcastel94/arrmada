@@ -8,7 +8,8 @@ export type ServiceType =
     | "bazarr"
     | "jellyfin"
     | "sabnzbd"
-    | "deluge";
+    | "deluge"
+    | "homeassistant";
 
 /** Health status of a service */
 export type HealthStatusType = "online" | "offline" | "degraded" | "unknown";

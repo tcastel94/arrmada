@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # ── Web app vue depuis le réseau local ────────────────────
     # Sert aux QR codes affichés sur les TV (appairage). Vide = déduite de
     # l'adresse utilisée par Kodi, en remplaçant le port 8420 par 3420.
+    # Sert aussi aux liens de lecture donnés à VLC sur une Apple TV : elle
+    # doit pouvoir joindre cette adresse depuis le réseau local.
     PUBLIC_WEB_URL: str = ""
 
     # ── Dépôt Kodi (mises à jour de l'add-on) ─────────────────
@@ -74,6 +76,13 @@ class Settings(BaseSettings):
 
     # ── TMDB ──────────────────────────────────────────────────
     TMDB_API_KEY: str = ""
+
+    # ── Trakt (notes et historique de lecture, ADR-022) ───────
+    # Client ID d'une application créée sur trakt.tv (« My Apps »). Vide = Trakt
+    # désactivé. Le secret ne sert qu'aux anciennes applications (avant octobre
+    # 2026) : les nouvelles n'en ont plus, la liaison par code n'en a pas besoin.
+    TRAKT_CLIENT_ID: str = ""
+    TRAKT_CLIENT_SECRET: str = ""
 
     # ── Artworks (logos, disques, clearart, bannières, fonds…) ─
     # Trois sources, combinables :

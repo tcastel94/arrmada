@@ -8,7 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Touches pendant la lecture : OK fait ce que l'écran propose, sinon pause. */
+/** Touches pendant la lecture : OK fait ce que l'écran propose, sinon pause ; menu ouvert, Lecture/Pause relance. */
 class PlayerKeyLogicTest {
 
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER
@@ -44,6 +44,40 @@ class PlayerKeyLogicTest {
     fun nextKeyOnlyWhenSomethingFollows() {
         assertEquals(Action.PLAY_NEXT, PlayerKeyLogic.action(KeyEvent.KEYCODE_MEDIA_NEXT, Screen(hasNext = true)))
         assertEquals(Action.NONE, PlayerKeyLogic.action(KeyEvent.KEYCODE_MEDIA_NEXT, Screen()))
+    }
+
+    @Test
+    fun playPauseResumesFromTheMenu() {
+        // Menu pause ouvert : la touche qui a mis en pause relance la lecture
+        val menu = Screen(menuShown = true)
+        assertEquals(Action.RESUME, PlayerKeyLogic.action(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, menu))
+        assertEquals(Action.RESUME, PlayerKeyLogic.action(KeyEvent.KEYCODE_MEDIA_PLAY, menu))
+        assertEquals(Action.RESUME, PlayerKeyLogic.action(KeyEvent.KEYCODE_SPACE, menu))
+    }
+
+    @Test
+    fun theMenuKeepsItsOwnKeys() {
+        // OK clique sur l'élément qui a le focus, les flèches s'y déplacent, Pause n'a rien
+        // à faire (déjà en pause) : rien de tout ça n'est intercepté par le lecteur,
+        // même avec une carte de qualité ou un épisode suivant en attente
+        val menu = Screen(menuShown = true, qualityCardShown = true, skipShown = true, hasNext = true)
+        listOf(
+            ok, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_REWIND,
+        ).forEach { key -> assertEquals("touche $key", Action.NONE, PlayerKeyLogic.action(key, menu)) }
+    }
+
+    @Test
+    fun aHeldKeyTogglesOnlyOnce() {
+        // Touche maintenue : Android répète l'appui. Seul le premier met en pause ou relance,
+        // sinon le menu s'ouvrirait et se refermerait en boucle tant que le doigt reste appuyé
+        val held = 1
+        assertEquals(Action.NONE, PlayerKeyLogic.action(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, Screen(menuShown = true), repeat = held))
+        assertEquals(Action.NONE, PlayerKeyLogic.action(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, Screen(), repeat = held))
+        assertEquals(Action.NONE, PlayerKeyLogic.action(ok, Screen(), repeat = held))
+        // Les flèches, elles, accélèrent quand on reste appuyé : la répétition garde son effet
+        assertEquals(Action.SEEK_BACK, PlayerKeyLogic.action(KeyEvent.KEYCODE_DPAD_LEFT, Screen(), repeat = held))
     }
 
     @Test

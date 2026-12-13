@@ -87,7 +87,15 @@ export interface BulkVersionResult {
 export function useMediaVersion(type: "movie" | "series", id: number | string, enabled = true) {
     return useQuery<MediaVersionState>({
         queryKey: ["media", "version", type, String(id)],
-        queryFn: () => apiFetch<MediaVersionState>(`/api/media-version/${type}/${id}`),
+        queryFn: async () => {
+            const data = await apiFetch<MediaVersionState>(`/api/media-version/${type}/${id}`);
+            // Réponse d'une autre forme (proxy, ancienne version du serveur…) : on
+            // la traite comme une erreur plutôt que de faire planter toute la fiche.
+            if (!data || typeof data !== "object" || !data.file || !Array.isArray(data.choices)) {
+                throw new Error("Réponse inattendue du serveur pour la version de ce titre.");
+            }
+            return data;
+        },
         enabled: enabled && !!id,
         staleTime: 30_000,
         retry: 1,

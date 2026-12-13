@@ -89,6 +89,24 @@ class LiveLogicTest {
         assertEquals("OK : En tête · Reprendre · Fiche", BoardLogic.hint(row.actions))
     }
 
+    @Test
+    fun `album Lidarr sans fiche, Débloquer si l'import attend avec une raison, compté dans la file`() {
+        val album = QueueItem(
+            id = 7, title = "Radiohead – OK Computer", serviceType = "lidarr", status = "completed",
+            trackedState = "importPending", detail = "Album match is not close enough: 74%",
+            downloadId = "SABnzbd_nzo_okc", protocol = "usenet", movieId = 99,
+        )
+        assertEquals(null, album.arrId) // pas de fiche film pour un album, même avec un movieId parasite
+        val row = BoardLogic.row(album)
+        assertEquals(BoardLogic.Family.IMPORT, row.family)
+        assertEquals(listOf(BoardLogic.Action.UNSTICK), row.actions)
+        // Import en attente SANS raison : il va se faire tout seul, rien à proposer
+        assertEquals(emptyList<BoardLogic.Action>(), BoardLogic.row(album.copy(detail = "")).actions)
+        val board = Board(queue = emptyList(), music = listOf(album))
+        assertEquals(listOf(album), board.rows)
+        assertEquals("1 en file", BoardLogic.summary(board))
+    }
+
     // ── Événements ──
 
     private fun event(id: String, type: String, vararg data: Pair<String, Any?>) = ServerEvent(
@@ -158,24 +176,6 @@ class LiveLogicTest {
         val amp = AmpDevice(online = true, volumePct = 42, actualDb = -38.5, soundProgram = "drama", mute = true)
         assertEquals("42 % · −38,5 dB · Drama · muet", AmpLogic.summary(amp))
         assertTrue(AmpLogic.PROGRAMS.any { it.first == "straight" })
-    }
-
-    // ── Tableau de bord ──
-
-    @Test
-    fun `stockage dédoublonné et résumé`() {
-        val tb = 1024L * 1024 * 1024 * 1024
-        val dash = Dashboard(
-            stats = DashStats(movies = 3412, series = 186, totalSize = "42.1 TB"),
-            disks = listOf(Disk("/mnt/user", 60 * tb, 13 * tb), Disk("/mnt/user", 60 * tb, 13 * tb), Disk("/data", 60 * tb, 13 * tb)),
-            downloads = listOf(DashDownload("A", 60.0, "00:12:00", "radarr")),
-            downloadsCount = 3,
-        )
-        val storage = DashboardLogic.storage(dash)
-        assertEquals(78, storage.usedPct)
-        assertEquals("78 % · 13,0${nbsp}To libres", storage.hint)
-        assertEquals("3${nbsp}412 films · 186 séries · 42.1 TB · 3 téléchargements en cours", DashboardLogic.summary(dash))
-        assertEquals("60 % · 12 min · Radarr", DashboardLogic.downloadMeta(dash.downloads[0]))
     }
 
     // ── Ce soir ──

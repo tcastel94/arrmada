@@ -270,7 +270,7 @@ function ServiceForm({
 
             <FormField
                 id="service-api-key"
-                label={type === "deluge" ? "Mot de passe de l'interface web" : "Clé API"}
+                label={type === "deluge" ? "Mot de passe de l'interface web" : type === "homeassistant" ? "Jeton d'accès longue durée" : "Clé API"}
                 hint={isEditing ? "Laisse vide pour conserver la clé actuelle." : API_KEY_HINTS[type]}
                 error={submitted ? errors.apiKey : null}
             >

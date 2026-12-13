@@ -26,6 +26,8 @@ export const ARR_SERVICE_TYPES: ServiceType[] = [
     "jellyfin",
     "sabnzbd",
     "deluge",
+    // Lecture seule : météo et entités des écrans d'appoint (ADR-023)
+    "homeassistant",
 ];
 
 /** Vrai si l'entrée est un service *arr (et pas un appareil Kodi/Yamaha). */

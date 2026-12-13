@@ -3,12 +3,16 @@ package fr.arrmada.app.data
 import android.view.KeyEvent
 
 /**
- * Touches de la télécommande pendant la lecture (menu pause fermé), sans
- * écran : testé en JVM. Le lecteur demande « quelle action pour cette
- * touche ? », puis l'exécute ; la règle tient ici, en un seul endroit.
+ * Touches de la télécommande pendant la lecture, sans écran : testé en JVM.
+ * Le lecteur demande « quelle action pour cette touche ? », puis l'exécute ;
+ * la règle tient ici, en un seul endroit.
  *
  * OK fait d'abord ce que l'écran propose (carte « Épisode suivant », carte
  * de qualité, bouton « Passer l'intro »), sinon il met en pause.
+ *
+ * Menu pause ouvert : il garde ses touches (OK clique sur le bouton qui a le
+ * focus, les flèches s'y déplacent) ; seule Lecture/Pause est prise par le
+ * lecteur, pour relancer : la touche qui a mis en pause remet en lecture.
  */
 object PlayerKeyLogic {
     enum class Action {
@@ -17,6 +21,7 @@ object PlayerKeyLogic {
         SKIP_SEGMENT, // fin de l'intro / du récap
         PAUSE_MENU, // pause + menu pause
         PLAY, // reprise (touche Lecture seule)
+        RESUME, // menu pause ouvert : le refermer et relancer la lecture
         SEEK_BACK, // −10 s (plus en restant appuyé)
         SEEK_FORWARD, // +30 s
         SHOW_BAR, // ↑ / ↓ : barre de progression quelques secondes
@@ -30,13 +35,29 @@ object PlayerKeyLogic {
         val qualityCardShown: Boolean = false, // carte « Passer en 1080p ? »
         val skipShown: Boolean = false, // bouton « Passer l'intro / le récap »
         val hasNext: Boolean = false, // un épisode / film suivant existe
+        val menuShown: Boolean = false, // menu pause ouvert
     )
 
     /** OK de la télécommande (et Entrée d'un clavier). */
     fun isConfirm(keyCode: Int): Boolean = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
 
-    /** Action d'un appui (touche enfoncée) sur [keyCode]. */
-    fun action(keyCode: Int, screen: Screen): Action {
+    /** Action d'un appui (touche enfoncée) sur [keyCode] ; [repeat] : rang de la répétition (touche maintenue). */
+    fun action(keyCode: Int, screen: Screen, repeat: Int = 0): Action {
+        val action = firstPress(keyCode, screen)
+        // Touche maintenue : pause et reprise ne basculent qu'au premier appui (sinon le menu
+        // s'ouvre et se referme en boucle) ; les flèches gardent leurs répétitions (accélération)
+        return if (repeat > 0 && (action == Action.PAUSE_MENU || action == Action.RESUME)) Action.NONE else action
+    }
+
+    /** Action du premier appui sur [keyCode], selon ce que l'écran affiche. */
+    private fun firstPress(keyCode: Int, screen: Screen): Action {
+        if (screen.menuShown) {
+            return when (keyCode) {
+                // Lecture/Pause bascule, Lecture relance, Espace (clavier) fait comme Lecture/Pause
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_SPACE -> Action.RESUME
+                else -> Action.NONE // laissée au menu
+            }
+        }
         if (isConfirm(keyCode)) {
             when {
                 screen.upNextShown -> return Action.PLAY_NEXT

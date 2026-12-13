@@ -1,32 +1,34 @@
 # ArrMada Android (TV, tablette, téléphone)
 
 Appli native ArrMada pour **Android TV** (Shield en tête), les **tablettes**
-et les **téléphones**, avec son propre lecteur vidéo. L'interface garde la police condensée, l'accent bleu et le fond qui
-zoome lentement de l'add-on Kodi, avec le style « verre » du lecteur partout :
-focus blanc (pastille ou contour), bleu réservé à ce qui est « en cours »
-(`ui/components/GlassStyle.kt`). Les choix
-sont expliqués dans l'[ADR-007](../docs/adr/007-appli-android-native.md).
+et les **téléphones**, avec son propre lecteur vidéo. L'interface se choisit
+dans *Réglages › Thème* ([thèmes](#thèmes-réglages--thème) : Cinéma par
+défaut, Rail, Mosaïque, ou Classique, l'interface d'avant la 2.15). Tous
+gardent l'accent bleu et le fond qui zoome lentement de l'add-on Kodi, et le
+style « verre » du lecteur : focus blanc (pastille ou contour), bleu réservé à
+ce qui est « en cours » (`ui/components/GlassStyle.kt`). Les choix sont
+expliqués dans l'[ADR-007](../docs/adr/007-appli-android-native.md) et, pour
+les thèmes, l'[ADR-025](../docs/adr/025-themes-appli-tv.md).
 
 > Une seule APK : elle reconnaît l'écran au lancement (TV, tablette ou
 > téléphone) et adapte la navigation. Voir [Téléphone et tablette](#téléphone-et-tablette).
 
-## Ce que fait la version 2.10 (phases 1 à 4 de l'ADR-007)
+## Ce que fait la version 2.15
 
 | Écran | Contenu |
 |---|---|
 | **Mise en route** | Adresse du serveur (celle de l'add-on Kodi, port **8420**), testée sur `/api/health`. Puis appairage par **code + QR code**, validé dans la web app (*Réglages › Appareils*), exactement comme une TV sous Kodi |
-| **Accueil** | Barre du haut (sections en onglets texte à gauche ; Rechercher, Téléchargements, Applis, Tableau de bord, Réglages en pictogrammes à droite, nommés au focus, pastille bleue = téléchargements en cours ; profil), héros (logo ou titre, méta, résumé, « Reprendre à… ») sur le fond de l'élément sélectionné, rangées **Reprendre** (états vu / reprise partagés avec les TV sous Kodi), **Ajouts récents**, **Pour toi**, **Bientôt** |
+| **Accueil** | Selon le thème (voir [Thèmes](#thèmes-réglages--thème)). En **Cinéma** : menu du haut court (Accueil, Films, Séries, Musique, Ce soir, **Plus** ; Rechercher, Téléchargements avec pastille bleue = en cours, heure), grand titre sur l'image de l'élément au focus (méta, résumé, « Reste 1 h 52 · fini vers 22:40 »), puis les rangées une à la fois : **Reprendre** (états vu / reprise partagés avec les TV sous Kodi), **En ce moment** (tuiles **Ce soir** et **Téléchargements**), **Ajouts récents**, **Pour toi**, **Bientôt**… (ordre et rangées affichées : *Réglages › Rangées de l'accueil*). **Plus** : Vidéos, Découvrir, Applis, Réglages. **Retour ramène au menu**, un second Retour quitte. **Intro animée** de l'add-on au lancement |
 | **Films / Séries** | Murs d'affiches de 7 colonnes : *Récents*, *A à Z*, *Année*, *4K* (films) ou *Mieux notés* (séries) |
 | **Série** | Saisons en pastilles (« 3/10 vus », « 4/10 sur le NAS »), épisodes en vignettes Jellyfin : **vu**, barre de reprise, **MANQUANT**, **À VENIR** ; sous la rangée, le résumé de l'épisode au focus et la **carte technique** de son fichier. Bouton **Lire la suite** (reprend l'épisode commencé, sinon la suite du dernier vu). Appui long sur un épisode : *Lire depuis le début*, *Marquer comme vu / non vu*. OK sur un manquant : Sonarr le cherche |
 | **Découvrir** | Tendances TMDB (films, séries) et « Parce que tu as… » : OK ouvre la fiche si le titre est déjà là, sinon la feuille *Télécharger* |
 | **Rechercher** | Au clavier ou **à la voix** (bouton *Dicter*, ou touche recherche / micro de la télécommande quand elle arrive jusqu'à l'appli) : *Dans la médiathèque*, *Aussi dans Radarr / Sonarr*, *À demander* |
 | **Télécharger** | La feuille de l'add-on : un film en un bouton ; une série en entier, une saison ou des épisodes cochés ; **Pour ce soir** (passe devant les autres téléchargements). Le bouton dit ce qui part (« Télécharger S02E05 », « Télécharger 3 épisodes ») |
-| **Fiche film** | Logo, notes TMDB / IMDb / Rotten Tomatoes, **carte technique** (Vidéo : 2160p · Dolby Vision · HEVC ; Audio : TrueHD Atmos · 7.1 · langues ; Sous-titres), résumé (en français, TMDB), *Reprendre à…* / *Depuis le début*, **bande-annonce** (fichier du NAS en plein écran, sinon YouTube, en français d'abord), **distribution : OK sur un acteur ouvre sa filmographie** (films de la médiathèque, films à télécharger). À droite, le **boîtier de l'add-on** (Blu-ray bleu, 4K ULTRA HD noir, DVD, transparent si le fichier n'est pas là) et son **disque qui sort en roulant** puis tourne (rond imprimé fanart.tv, sinon l'affiche en anneau) |
-| **Lecteur** | Fichier d'origine **sans transcodage**, son HD envoyé tel quel à l'ampli (passthrough). **Langues d'office** : titre étranger avec sous-titres FR → VO + sous-titres français ; film français → VF + sous-titres « forcés » (dialogues étrangers). Un changement de piste (VF, sous-titres coupés…) est **retenu pour la série et le profil** et repris à l'épisode suivant. Gauche / droite : −10 s / +30 s. Position enregistrée toutes les 30 s, en pause et en quittant ; « vu » à 90 %. Préréglage Yamaha de la pièce au lancement. Formats qu'ExoPlayer n'ouvre pas (**.m2ts** de Blu-ray, **.iso**…) : Jellyfin change le conteneur à la volée (**remux**, image intacte), automatiquement **Passer l'intro / le récap** (chapitres nommés du fichier, sinon marqueurs Jellyfin), carte **Épisode suivant dans 10 s** au générique de fin (ou 30 s avant la fin) puis enchaînement |
+| **Fiche film** | Logo, notes TMDB / IMDb / Rotten Tomatoes, **carte technique** (Vidéo : 2160p · Dolby Vision · HEVC ; Audio : TrueHD Atmos · 7.1 · langues ; Sous-titres), résumé (en français, TMDB), *Reprendre à…* / *Depuis le début*, **bande-annonce** (fichier du NAS en plein écran, sinon YouTube, en français d'abord), **distribution : OK sur un acteur ouvre sa filmographie** (films de la médiathèque, films à télécharger). À droite, le **boîtier de l'add-on** (Blu-ray bleu, 4K ULTRA HD noir, DVD, transparent si le fichier n'est pas là) et son **disque qui sort en roulant** puis tourne (rond imprimé fanart.tv, sinon l'affiche en anneau). Mise en page selon le thème : plein écran sans boîtier (Cinéma), affiche à gauche et cartes techniques (Rail), grand titre, boîtier et tuiles Notes / Image / Son (Mosaïque), fiche d'avant (Classique) |
+| **Lecteur** | Fichier d'origine **sans transcodage**, son HD envoyé tel quel à l'ampli (passthrough). **Langues d'office** : titre étranger avec sous-titres FR → VO + sous-titres français ; film français → VF + sous-titres « forcés » (dialogues étrangers). Un changement de piste (VF, sous-titres coupés…) est **retenu pour la série et le profil** et repris à l'épisode suivant. Gauche / droite : −10 s / +30 s. Position enregistrée toutes les 30 s, en pause et en quittant ; « vu » à 90 %. Préréglage Yamaha de la pièce au lancement. Formats qu'ExoPlayer n'ouvre pas (**.m2ts** de Blu-ray, **.iso**…) : Jellyfin change le conteneur à la volée (**remux**, image intacte), automatiquement **Passer l'intro / le récap** (chapitres nommés du fichier, sinon marqueurs Jellyfin), carte **Épisode suivant dans 10 s** au générique de fin (ou 30 s avant la fin) puis enchaînement (l'ampli n'est pas re-réglé : le volume choisi à la télécommande reste). **Erreur en cours de titre** : le lecteur se relance seul au même endroit, et tient un [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) |
 | **Menu pause** (façon Apple TV) | Image figée visible, logo, barre de lecture fine avec repères de chapitres, **heure de fin** et temps restant, onglets **Chapitres** (vignettes : image du chapitre, sinon aperçu trickplay ; saut direct), **Infos**, **Distribution**, **Sous-titres** (pistes nommées : langue, forcés, format), et un bouton **Audio** qui ouvre les **Réglages audio** : **son conseillé** selon le film et les enceintes de la pièce (salon 5.1, salle de cinéma 7.2.2, TV sans ampli) avec **décodage auto**, piste audio (Dolby TrueHD, DTS-HD, 7.1, « non lisible ici »), ampli : programme sonore, volume, **voix plus claires**, **mode nuit**, **basses** (Extra Bass, niveau du caisson) |
 | **Téléchargements** | Cartes **Pour ce soir** (« Prêt vers 21:02 », étapes jusqu'à *Prêt à regarder*) et file Radarr / Sonarr (état, %, reste, débit). OK : **Débloquer**, Passer en tête, Pause / Reprendre, Relancer la recherche, Fiche, Annuler ma demande. *Pause sauf ce soir*, *Tout reprendre* |
 | **Bulles et annonces** | Bulles en bas à droite (importé sur le NAS, téléchargement lancé, import bloqué), retenues pendant un film puis résumées (« Pendant ta séance »). Pop-up **Prêt à regarder** (Regarder / Plus tard), alerte **caméra** avec photo, **Lire sur la TV** depuis la web app |
-| **Tableau de bord** | Salutation, compteurs animés (films, séries, stockage, téléchargements), téléchargements en cours, services, ajouts récents ; **intro animée** de l'add-on au lancement |
 | **Ce soir** | Ce qui sera fini avant 22:00, 22:30… (« fini vers 22:14 ») |
 | **Applis** | Applis Android installées sur la TV, lancées avec OK |
 | **Profils famille** (ADR-008) | **Qui regarde ?** au lancement, avatar dans le menu pour changer : chacun sa rangée Reprendre, ses vus, son « Pour toi », ses demandes (« Prêt à regarder » le suit sur n'importe quelle TV). Gestion dans la web app (*Réglages › Profils famille*) |
@@ -38,6 +40,41 @@ sont expliqués dans l'[ADR-007](../docs/adr/007-appli-android-native.md).
 | **Accueil de la Shield** | Rangée **À suivre** d'Android TV : les films et épisodes commencés, un clic reprend la lecture dans ArrMada. Chaîne **ArrMada · Ajouts récents** : un clic ouvre la fiche. Mises à jour en quittant l'appli et toutes les 30 min ; à couper dans *Réglages* |
 
 
+## Thèmes (Réglages › Thème)
+
+Un thème est un **gabarit d'affichage** au-dessus des mêmes données, comme un
+skin de Kodi : les rangées, les boutons et ce que fait chaque touche sont
+communs, seuls la police, le menu et la mise en page de l'**accueil**, de la
+**fiche film** et du **menu pause** changent ([ADR-025](../docs/adr/025-themes-appli-tv.md)).
+Les autres écrans (grilles, série, Téléchargements…) prennent la police
+du thème. Le choix s'applique tout de suite et reste propre à chaque appareil.
+
+| Thème | Accueil | Fiche film | Police |
+|---|---|---|---|
+| **Cinéma** (par défaut) | Menu du haut court, grand titre plein écran, une rangée à la fois, tuiles Ce soir / Téléchargements | Plein écran, notes et pastilles techniques, distribution puis carte technique | Geist, titres en Unbounded |
+| **Rail** | Menu latéral replié en pictogrammes, déplié au focus (**Gauche** l'ouvre, **Droite** revient sur la vignette quittée), carte « à la une », titres sous les vignettes | Affiche à gauche avec la progression, une carte par ligne technique (Vidéo, Audio, Sous-titres) | DM Sans |
+| **Mosaïque** | Grandes tuiles Reprendre, Ce soir, Téléchargements en haut (**Droite** et **Bas** pour s'y déplacer), puis les rangées en affiches | Grand titre, boîtier et disque, tuiles Notes / Image / Son / Sous-titres | Geist, titres en Playfair Display |
+| **Classique** | L'accueil d'avant la 2.15 : barre du haut complète | La fiche d'avant, boîtier et disque à droite | Roboto Condensed (celle du skin Kodi) |
+
+- **Partout** : à l'ouverture, le focus est sur le premier titre à reprendre
+  (OK = reprise en un clic) ; **Retour** ramène au menu, un second Retour
+  quitte. Les Réglages restent atteignables même sur un accueil vide.
+- **Téléphone et tablette** : mise en page tactile habituelle, seule la
+  police suit le thème (le réglage le dit).
+- **Lecteur** (depuis la 2.16) : le menu pause, ses panneaux (Sous-titres,
+  Qualité, Réglages audio) et les cartes sur l'image (Passer l'intro, Épisode
+  suivant, Passer en 1080p ?, note Trakt, « Précédemment dans ») prennent la
+  forme du thème : réglages avec leur valeur en cours en Cinéma, affiche et
+  tuiles en Rail, tableau de tuiles en Mosaïque. Mêmes touches partout.
+- **Revenir en arrière** : *Réglages › Thème › Classique* remet l'interface
+  d'avant, sans réinstaller.
+- **Polices** embarquées dans l'APK (`res/font/`, réduites aux caractères
+  latins par `tools/build-fonts.sh`), licence OFL dans `licenses/` : rien
+  n'est téléchargé au lancement.
+- **Tests** : chaque thème est joué à la télécommande sans appareil
+  (`RemoteTest.kt` : touches simulées, élément au focus vérifié) et capturé
+  (`ScreenshotTest.kt`, captures 43 à 60 dans `app/build/outputs/roborazzi/`).
+
 ## Téléphone et tablette
 
 Même APK, même appairage (code validé dans la web app, *Réglages › Kodi ›
@@ -46,11 +83,33 @@ Appareils*). Le nom envoyé à l'appairage dit « (téléphone) » ou
 
 | | Téléphone | Tablette |
 |---|---|---|
-| Navigation | Barre en bas : Accueil, Films, Séries, Rechercher, Téléch., **Plus** (Ce soir, Découvrir, Tableau de bord, Changer de profil, Réglages) | Même chose en colonne à gauche |
+| Navigation | Barre en bas : Accueil, Films, Séries, Rechercher, Téléch., **Plus** (Musique, Vidéos, Ce soir, Découvrir, Changer de profil, Réglages) | Même chose en colonne à gauche |
 | Écrans | Affiches en grille adaptée à la largeur, blocs empilés, fiche film sans boîtier | Comme la TV, marges plus fines |
 | Lecteur | Paysage plein écran. Tap : menu pause ; double tap à gauche / à droite : −10 s / +30 s ; tap sur la barre pour aller à un moment ; bouton **Quitter** | Idem |
 | Son | Celui de l'appareil (pas de préréglage d'ampli ni de programme Yamaha depuis un téléphone) | Idem |
 | **Sur la TV** | Bouton 📺 de la fiche film, ou appui long sur un épisode › *Lire sur une TV* : la TV choisie lance le titre dans les 5 s (TV sous l'appli comme sous Kodi) | Idem |
+
+### Mode écran d'appoint (tablette sous la TV)
+
+*Réglages › Passer en mode écran d'appoint* : la tablette affiche la page
+`/ecran` du serveur en plein écran (widgets par créneau horaire, séance,
+télécommande tactile : [ADR-023](../docs/adr/023-widgets-ecran.md)). Ce mode
+**remplace Fully Kiosk**, sans licence :
+
+| Fully Kiosk (PLUS) | Mode écran d'ArrMada |
+|---|---|
+| Écran toujours allumé | Oui (`FLAG_KEEP_SCREEN_ON`) |
+| Luminosité réglée par la page (sombre pendant un film) | Oui : l'appli expose le même `window.fully.setScreenBrightness` à la page |
+| Démarrage avec la tablette, relance après plantage | Oui, une fois ArrMada choisi comme **appli d'accueil** (au premier appui sur Accueil : ArrMada, puis « Toujours ») |
+| Serveur injoignable | Nouvel essai toutes les 15 s |
+| Verrouillage strict (mode kiosque) | Non : il faudrait une tablette réinitialisée (« propriétaire de l'appareil ») |
+
+La page s'appaire elle-même, comme sous Fully (code à valider dans
+*Réglages › Kodi › Appareils*). **Menu** : petit bouton « ⋮ » discret en haut à
+droite, ou touche Retour, ou 5 touchers rapides dans le coin en haut à gauche
+→ Recharger, Réglages ArrMada, Quitter le mode écran (avec confirmation ;
+l'ancien accueil d'Android revient). Code : `screen/ScreenActivity.kt`,
+règles testées dans `data/ScreenModeLogic.kt`.
 
 ### Depuis l'extérieur : par ton VPN
 
@@ -293,13 +352,66 @@ autre clé**.
 | *Aucune TV appairée* dans « Lire sur une TV » | Aucune TV (appli ou Kodi) appairée, ou seulement des téléphones | Appairer la TV ; les téléphones / tablettes ne sont pas proposés |
 | *Cette TV n'est plus appairée* | TV supprimée dans la web app | L'appli revient seule à l'écran d'appairage |
 | *Film absent de Jellyfin* / *Jellyfin non configuré* | Titre non scanné par Jellyfin, ou Jellyfin pas déclaré | Lancer un scan Jellyfin ; déclarer Jellyfin dans ArrMada |
-| *Sortie audio impossible* | Format refusé par l'ampli en passthrough | Choisir une autre piste dans le menu pause (onglet Audio) ; vérifier le réglage « Format audio surround » |
+| Bulle *Accroc de lecture : reprise au même endroit*, *Sortie son perdue : reprise…* ou *Passage illisible : saut de 5 s* | Le décodeur ou la sortie son a lâché en cours de titre ; depuis la 2.14 le lecteur se relance seul au même endroit (jusqu'à 6 fois en 5 minutes) | Rien à faire si la lecture repart. Si ça revient souvent : lire le [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) |
+| Bulle *Son décodé par l'appli* | Le décodeur audio d'Android a refusé la piste ; l'appli la décode elle-même (FFmpeg), en stéréo ou multicanal PCM | Normal. Si le son est absent après cette bulle, c'est un bug : envoyer le journal de lecture |
+| *Sortie son impossible : l'ampli ou la TV n'accepte pas ce son, ou la liaison HDMI s'est interrompue* | Après 2 ou 3 reprises, la sortie son ne s'ouvre toujours pas : format refusé par l'ampli en passthrough, ou ampli / TV qui a coupé le HDMI (veille, changement d'entrée) | Vérifier que l'ampli est allumé sur la bonne entrée ; choisir une autre piste dans le menu pause (onglet Audio) ; vérifier le réglage « Format audio surround ». Le journal de lecture dit ce que la liaison HDMI annonçait |
+| Plus de son ou plus d'image, sans message | Cas non prévu | Noter l'heure, puis lire le [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) : il dit quelle piste était lue, par quel décodeur, et ce que la sortie son a fait |
 | Piste « non lisible ici » | Ni passthrough ni décodeur pour ce format sur cet appareil | Choisir une autre piste |
 | Pas de vignettes dans *Chapitres* | Jellyfin n'a pas extrait les images | Cocher « Extraire les images des chapitres » dans Jellyfin, relancer le scan |
 | Sous-titres ASS simplifiés | ExoPlayer ne gère pas les effets ASS avancés | Limite connue (ADR-007) |
 | Message *Format m2ts : conversion par Jellyfin…* | Fichier que la TV ne lit pas directement (Blu-ray .m2ts, .iso) | Normal : Jellyfin le remuxe (image intacte ; son TrueHD / DTS converti en Dolby Digital Plus 5.1). Démarrage de 2 à 5 s |
 | Image **violette / verte** (films 4K) | Dolby Vision **profil 5** (sans image de secours HDR10) sur un écran qui n'annonce pas le Dolby Vision | Automatique depuis 2.10.2 : Jellyfin convertit en SDR (message *image convertie en SDR*). Vérifier *Réglages › Écran* : sur la Shield, activer *Écran et son › Réglages avancés d'affichage › Faire correspondre la plage dynamique du contenu* (et le Dolby Vision) si la TV le gère. Côté Jellyfin : *Lecture › Transcodage* avec accélération matérielle et **mappage tonal** activés. Sinon, préférer une version HDR10 (format TRaSH « DV (w/o HDR fallback) » à score négatif) |
-| *Lecture interrompue* + code (`ERROR_CODE_…`, `fichier .xxx`) | Format que ni la TV ni le remux ne passent | Envoyer le message : le code et l'extension disent ce qui coince |
+| *Lecture interrompue* + code (`ERROR_CODE_…`, `piste audio/…`, `fichier .xxx`) | Plus rien à tenter : format que ni la TV ni le remux ne passent, ou panne qui revient malgré les reprises | Le message dit si c'est le son ou l'image ; le détail est dans le [journal de lecture](#journal-de-lecture-son-ou-image-qui-lâche) |
+
+### Journal de lecture (son ou image qui lâche)
+
+Depuis la 2.14, le lecteur tient un journal de chaque lecture (pistes du
+fichier, décodeurs ouverts, sortie son, erreurs, reprises tentées) et
+l'envoie au serveur : à chaque erreur, à chaque reprise réussie, et à la fin
+du titre. C'est l'équivalent d'un `journalctl` du lecteur, sans brancher de
+câble sur la TV. Il faut un serveur ArrMada à jour (un serveur plus ancien
+ignore le journal, la lecture n'est pas gênée).
+
+Trois endroits où le lire :
+
+1. **Web app › Journal d'activité › Lectures** : une ligne par accroc
+   (*Accroc de lecture, reprise tentée*, *Lecture repartie*, *Lecture
+   interrompue*, *Fin de lecture avec accrocs*), avec le titre, la TV et la
+   position. Une lecture sans accroc n'y laisse rien.
+2. **Un fichier par jour et par appareil** sur le NAS (les 30 plus récents
+   sont gardés), avec toutes les lignes, même pour une lecture sans accroc :
+
+   ```bash
+   ls -lt /mnt/user/appdata/arrmada/data/player-logs/
+   ```
+
+   ```bash
+   less "$(ls -t /mnt/user/appdata/arrmada/data/player-logs/*.log | head -1)"
+   ```
+
+3. **Les journaux du conteneur** (une ligne de résumé par rapport) :
+
+   ```bash
+   docker logs arrmada 2>&1 | grep player-log
+   ```
+
+Dans le fichier, chaque rapport commence par une ligne datée (heure du
+serveur) : `[a1b2c3d4] ERREUR — titre — détail — à 12:05`. Le code entre
+crochets est le même pour tous les rapports d'une même lecture. Dessous, les
+lignes de la TV : `+01:23.4 [12:05] texte` (temps écoulé depuis le lancement
+du titre, puis position dans le titre).
+
+| Ligne | Ce qu'elle dit |
+|---|---|
+| `sortie son : 8 canaux en PCM ; transmis tels quels à l'ampli : Dolby Digital, DTS…` | Ce que la liaison HDMI annonce au lancement. Si la liste change d'une lecture à l'autre, c'est la liaison HDMI qui bouge (ampli en veille, entrée changée), pas le fichier |
+| `lancement : enchaîné après un autre titre, attente du lecteur précédent : 430 ms` | Épisode suivant : le lecteur a attendu que le précédent rende décodeur et sortie son |
+| `piste son : … → LUE, décodable` | La piste lue et ce que l'appareil en dit. `AU-DELÀ de ce que l'appareil annonce` ou `format NON géré` : le fichier dépasse l'appareil (ex. H.264 10 bits de certains mangas) |
+| `ATTENTION : le fichier a du son mais aucune piste audio n'est lue` | Silence garanti : aucune piste audio n'est décodable ici |
+| `décodeur son ouvert : …` / `sortie son ouverte : PCM 16 bits (décodé par l'appareil)…` | Qui décode (`c2.…` ou `OMX.…` : Android ; `ffmpeg…` : l'appli) et sous quelle forme le son part vers l'ampli |
+| `trou dans le son : sortie restée 900 ms sans données` | Le son a manqué de données (réseau, disque du NAS qui se réveille, décodeur trop lent) |
+| `ERREUR ERROR_CODE_… : … ← …` | L'erreur et ses causes, avec le moteur (son ou image) et le format en cause |
+| `décision : …` | Ce que l'appli a tenté : relance au même endroit, son confié à FFmpeg, saut d'un passage illisible, conversion par Jellyfin, abandon |
+| `ampli : …` | Préréglage ou programme sonore envoyé à l'ampli (ou non renvoyé pour un épisode enchaîné) |
 
 ## Organisation du code
 
@@ -307,6 +419,8 @@ autre clé**.
 android/
 ├── build-apk.sh                    # tests + APK + signature + installation adb
 ├── app/build.gradle.kts            # versions figées des bibliothèques
+├── licenses/                       # licences OFL des polices embarquées
+├── tools/build-fonts.sh            # réduit les polices aux caractères latins (res/font/)
 └── app/src/
     ├── main/java/fr/arrmada/app/
     │   ├── MainActivity.kt         # fenêtre unique (démarrage, touches, intro)
@@ -314,22 +428,27 @@ android/
     │   ├── TitleMenu.kt            # menu d'appui long des titres (actions)
     │   ├── ArrMadaApplication.kt   # objets partagés (réglages, client HTTP, images)
     │   ├── data/                   # API (client, modèles JSON, appels, caches) + règles en Kotlin pur :
+    │   │                           #   UiTheme (thèmes), HomeLayoutLogic / HomeTilesLogic (accueil),
     │   │                           #   SeriesLogic (Lire la suite), PlaybackLogic (intro, générique),
     │   │                           #   DownloadLogic (feuille Télécharger), CaseLogic (boîtier),
     │   │                           #   ImageSizes (taille des images TMDB)
     │   ├── home/                   # rangées sur l'accueil Android TV (À suivre, chaîne), tâche de fond
     │   ├── update/                 # mises à jour proposées par le serveur (téléchargement, installeur)
     │   └── ui/
-    │       ├── theme/              # charte de l'add-on (couleurs, police)
+    │       ├── theme/              # charte (couleurs), thèmes : polices (Fonts.kt), thème en cours (Theme.kt)
     │       ├── components/         # affiches, boutons, rangées, fond « Ken Burns »,
     │       │                       #   format d'écran (Screen.kt : TV / tablette / téléphone, tap)
     │       ├── shell/              # navigation tactile (barre du bas, colonne, « Plus »)
     │       ├── videos/             # écran Vidéos : explorateur des dossiers hors médiathèque
     │       ├── setup/              # adresse du serveur, appairage
-    │       ├── home/               # accueil, grilles Films / Séries, Découvrir
-    │       ├── detail/             # fiche film (boîtier + disque animé), écran Série
+    │       ├── home/               # accueil (HomeRows : données communes ; HomeCinema, HomeRail,
+    │       │                       #   HomeMosaic, HomeClassic : un gabarit par thème), grilles, Découvrir
+    │       ├── detail/             # fiche film (MovieParts : boutons communs ; MovieCinema, MovieRail,
+    │       │                       #   MovieMosaic, MovieClassic), boîtier + disque animé, écran Série
     │       ├── request/            # recherche (et dictée), feuille Télécharger
-    │       └── player/             # lecteur ExoPlayer, menu pause, pistes
+    │       └── player/             # lecteur ExoPlayer, menu pause, pistes ; reprise après
+    │                               #   erreur (StreamSwitcher), journal de lecture (PlaybackJournal),
+    │                               #   un seul lecteur à la fois (PlayerGate)
     └── test/                       # tests JVM + captures d'écran (Robolectric)
 ```
 

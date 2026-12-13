@@ -179,6 +179,8 @@ Ouvre **`http://<adresse-de-ta-machine>:3420`**. L'assistant t'accompagne jusqu'
 - **Copilote** *(facultatif, clé d'API Anthropic)* : une IA qui lit l'état réel de ta stack
   (profils, files, indexeurs, journaux, TRaSH Guides) avant de répondre : audit de ta
   configuration, cause d'un blocage, effets d'un changement avant de le faire. Lecture seule.
+- **Partages** : invite un proche à regarder ta médiathèque depuis chez lui, avec un compte
+  Jellyfin aux droits verrouillés (ni téléchargement, ni réglages). ArrMada reste sur ton réseau.
 - **Palette de commandes** `⌘K` / `Ctrl+K` et raccourcis clavier (`?` pour la liste).
 
 ### Selon ton équipement *(Paramètres › Mon équipement)*
@@ -187,6 +189,7 @@ Ouvre **`http://<adresse-de-ta-machine>:3420`**. L'assistant t'accompagne jusqu'
 |--------|------------|------------------|
 | 📺 **Application TV** | TV Android / Google TV, Nvidia Shield ou box Kodi | Appli TV native ([android/](android/README.md)) ou add-on Kodi ([kodi-addon/](kodi-addon/README.md)) : accueil, reprise de lecture partagée, demandes depuis le canapé, page **Reprendre**, profils famille |
 | 📱 **Tablette d'appoint** | N'importe quelle tablette avec un navigateur | Page `/ecran` : ce qui passe, heure de fin, pistes, sorties du soir ; assombrie pendant le film |
+| 🍎 **Apple TV** | Apple TV avec l'appli VLC (gratuite) | **Sur la TV** depuis la web app ou le téléphone : VLC lit le fichier d'origine, reprise et « vu » partagés. Appairage par code dans *Réglages › Cast & Jellyfin* |
 | 🔊 **Ampli home cinéma** | Ampli Yamaha MusicCast | Profils audio par pièce appliqués au lancement d'un film, télécommande dans **Salon** |
 | 📷 **Caméras Eufy** | Caméras Eufy + pont `eufy-security-ws` | Alerte sur la TV quand quelqu'un est détecté pendant un film |
 
@@ -271,6 +274,7 @@ docker build -t ghcr.io/tcastel94/arrmada:latest .
 | [Guide d'installation](https://tcastel94.github.io/arrmada/installation/) | Pas à pas par appareil, pour les non-techniciens |
 | [docs/installer.md](docs/installer.md) | `install.sh` : options, chemins par plateforme |
 | [docs/deploy-unraid.md](docs/deploy-unraid.md) | Migration de l'ancien déploiement Unraid |
+| [docs/partage-invites.md](docs/partage-invites.md) | Partager ta médiathèque : ouvrir Jellyfin sur Internet |
 | [android/README.md](android/README.md) | Appli TV / téléphone / tablette |
 | [kodi-addon/README.md](kodi-addon/README.md) | Add-on Kodi |
 | [CHANGELOG](CHANGELOG.md) | Historique des versions |

@@ -19,8 +19,12 @@ import kotlinx.serialization.json.contentOrNull
 data class Board(
     val tonight: List<BoardCard> = emptyList(), // demandes « Pour ce soir » des TV
     val queue: List<QueueItem> = emptyList(), // file de Radarr / Sonarr
+    val music: List<QueueItem> = emptyList(), // file de Lidarr (une ligne par album)
     val sab: SabInfo? = null, // null : pas de SABnzbd configuré
-)
+) {
+    /** Ce que l'écran affiche : films et séries, puis la musique à la suite. */
+    val rows: List<QueueItem> get() = queue + music
+}
 
 /** Demande lancée depuis une TV (« Pour ce soir »), suivie jusqu'à « Prêt à regarder ». */
 @Serializable
@@ -56,7 +60,7 @@ data class BlockedDownload(
     @SerialName("download_id") val downloadId: String = "",
 )
 
-/** Élément de la file de Radarr / Sonarr. */
+/** Élément de la file de Radarr / Sonarr, ou un album de la file de Lidarr. */
 @Serializable
 data class QueueItem(
     val id: Long = 0,
@@ -80,8 +84,12 @@ data class QueueItem(
     @SerialName("poster_url") val posterUrl: String? = null,
     @SerialName("fanart_url") val fanartUrl: String? = null,
 ) {
-    /** Fiche Radarr (film) ou Sonarr (série) du titre téléchargé. */
-    val arrId: Int? get() = if (serviceType == "sonarr") seriesId else movieId
+    /** Fiche Radarr (film) ou Sonarr (série) du titre téléchargé ; pas de fiche pour un album. */
+    val arrId: Int? get() = when (serviceType) {
+        "sonarr" -> seriesId
+        "lidarr" -> null
+        else -> movieId
+    }
 }
 
 @Serializable
@@ -202,47 +210,6 @@ data class CameraEvent(
 /** Photo d'une détection, en base64 (le jeton n'apparaît jamais dans une adresse d'image). */
 @Serializable
 data class CameraSnapshot(val mime: String = "image/jpeg", val image: String = "")
-
-// ─── Tableau de bord (GET /api/kodi/dashboard) ──────────────────────────────
-
-@Serializable
-data class Dashboard(
-    val services: List<DashService> = emptyList(),
-    val stats: DashStats = DashStats(),
-    val disks: List<Disk> = emptyList(),
-    val downloads: List<DashDownload> = emptyList(),
-    @SerialName("downloads_count") val downloadsCount: Int? = null,
-)
-
-@Serializable
-data class DashService(
-    val name: String = "",
-    val type: String = "",
-    @SerialName("is_enabled") val isEnabled: Boolean = false,
-)
-
-@Serializable
-data class DashStats(
-    @SerialName("movies_count") val movies: Int = 0,
-    @SerialName("series_count") val series: Int = 0,
-    @SerialName("episodes_count") val episodes: Int = 0,
-    @SerialName("total_size_human") val totalSize: String? = null,
-)
-
-@Serializable
-data class Disk(
-    val path: String = "",
-    @SerialName("total_bytes") val totalBytes: Long = 0,
-    @SerialName("free_bytes") val freeBytes: Long = 0,
-)
-
-@Serializable
-data class DashDownload(
-    val title: String = "",
-    val progress: Double = 0.0,
-    val timeleft: String? = null,
-    val service: String? = null,
-)
 
 /** Profil famille (ADR-008) : qui regarde. */
 @Serializable

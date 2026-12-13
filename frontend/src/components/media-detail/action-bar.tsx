@@ -37,6 +37,7 @@ import {
     Play,
     Radar,
     Search,
+    Share2,
     SlidersHorizontal,
     Trash2,
     Wand2,
@@ -62,6 +63,7 @@ import { useScrapeMedia, type MediaDetail } from "@/hooks/use-media";
 import { useTriggerMediaSearch } from "@/hooks/use-media-actions";
 import { useMediaVersion } from "@/hooks/use-media-version";
 import { cn } from "@/lib/utils";
+import { ShareWithDialog } from "./share-dialog";
 import { seriesStats } from "./labels";
 import { versionLabel } from "./version-options";
 
@@ -85,7 +87,11 @@ export function ActionBar({ media, onEdit, onMove, onDelete, onVersion, onManual
     // le bouton reste « Version » tant qu'elle n'est pas connue.
     const { data: versionState } = useMediaVersion(media.type, media.id);
     const version = versionState?.version;
-    const versionMismatch = versionState?.file.matches === false;
+    const versionMismatch = versionState?.file?.matches === false;
+    // « Partager avec… » : il faut l'identifiant qui relie ce titre à sa fiche Jellyfin
+    // (TMDB pour un film, TVDB pour une série). Sans lui, pas de partage à l'unité.
+    const [shareOpen, setShareOpen] = useState(false);
+    const shareId = isMovie ? media.tmdb_id : media.tvdb_id;
     const playable = isMovie && !!media.has_file && !!media.tmdb_id;
     const missing = !isMovie ? seriesStats(media.seasons).missing : 0;
     // Vu / reprise partagés par les TV : reprise du film, épisode à suivre
@@ -233,6 +239,11 @@ export function ActionBar({ media, onEdit, onMove, onDelete, onVersion, onManual
                     <DropdownMenuItem onSelect={onMove}>
                         <FolderInput /> Déplacer les fichiers…
                     </DropdownMenuItem>
+                    {shareId ? (
+                        <DropdownMenuItem onSelect={() => setShareOpen(true)}>
+                            <Share2 /> Partager avec…
+                        </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                         onSelect={onDelete}
@@ -242,6 +253,13 @@ export function ActionBar({ media, onEdit, onMove, onDelete, onVersion, onManual
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
+            {shareId ? (
+                <ShareWithDialog
+                    title={{ type: media.type, id: shareId, title: media.title, year: media.year }}
+                    open={shareOpen}
+                    onOpenChange={setShareOpen}
+                />
+            ) : null}
         </div>
     );
 }

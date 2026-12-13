@@ -89,7 +89,8 @@ object TonightLogic {
         return resume + fresh
     }
 
-    private fun duration(seconds: Int): String {
+    /** 4320 s → « 1 h 12 », 2040 s → « 34 min ». */
+    fun duration(seconds: Int): String {
         val h = seconds / 3600
         val m = (seconds % 3600) / 60
         return if (h > 0) "$h h ${"%02d".format(m)}" else "$m min"

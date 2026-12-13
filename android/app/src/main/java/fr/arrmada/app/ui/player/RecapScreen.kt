@@ -29,6 +29,12 @@ import fr.arrmada.app.ui.components.ArrButton
 import fr.arrmada.app.ui.components.KenBurnsBackdrop
 import fr.arrmada.app.ui.components.gutter
 import fr.arrmada.app.ui.theme.ArrColors
+import fr.arrmada.app.ui.theme.LocalThemeFonts
+import fr.arrmada.app.ui.theme.layoutTheme
+import fr.arrmada.app.data.UiTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** Secondes avant le lancement automatique (lancé depuis la tablette, on n'est peut-être pas devant). */
@@ -69,14 +75,24 @@ fun RecapScreen(
             Modifier.fillMaxSize().padding(horizontal = gutter, vertical = 40.dp),
             verticalArrangement = Arrangement.Center,
         ) {
+            // Thèmes refaits : surtitre gris clair (le bleu est réservé à ce qui est actif) et
+            // titre dans la police d'affichage du thème ; Classique inchangé
+            val theme = layoutTheme()
             Text(
                 "Précédemment dans ${recap.seriesTitle}",
                 style = MaterialTheme.typography.labelLarge,
-                color = ArrColors.AccentText,
+                color = if (theme == UiTheme.CLASSIC) ArrColors.AccentText else ArrColors.TextSecondary,
             )
+            val display = LocalThemeFonts.current.display
             Text(
                 recap.code + (recap.previous.title?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.displayMedium,
+                style = when (theme) {
+                    UiTheme.CLASSIC -> MaterialTheme.typography.displayMedium
+                    UiTheme.CINEMA -> display.copy(fontSize = 34.sp, lineHeight = 42.sp) // police large : un cran plus petit
+                    UiTheme.RAIL -> display.copy(fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold)
+                    UiTheme.MOSAIC -> display.copy(fontSize = 46.sp, lineHeight = 54.sp)
+                },
+                color = if (theme == UiTheme.CLASSIC) Color.Unspecified else Color.White, // Classique : couleur d’avant
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp).widthIn(max = 760.dp),

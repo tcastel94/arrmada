@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, false, func
+from sqlalchemy import ForeignKey, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base
@@ -51,6 +51,9 @@ class Device(Base):
     kiosk_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     kiosk_port: Mapped[int] = mapped_column(default=2323, server_default="2323")
     kiosk_password: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Écran d'appoint : widgets et créneaux horaires (JSON, services/screen_layout.py).
+    # NULL : l'affichage d'avant (horloge, Ce soir, À venir, téléchargements, ampli).
+    screen_layout: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=func.now())
     last_seen_at: Mapped[datetime | None] = mapped_column(nullable=True)

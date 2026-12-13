@@ -50,6 +50,7 @@ import asyncio
 import re
 import time
 from collections.abc import AsyncIterator
+from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlencode
 
@@ -86,7 +87,11 @@ _FIELDS = "Chapters,Overview,MediaSources,ProviderIds,Path,Trickplay"
 
 # Extensions que le lecteur de la TV (ExoPlayer) ouvre directement. Les
 # autres (.m2ts, .mts, .iso, .vob, .img…) passent par le remux de Jellyfin.
-DIRECT_EXTENSIONS = {"mkv", "mk3d", "webm", "mp4", "m4v", "mov", "ts", "avi", "ogv"}
+# Pas « avi » : le lecteur d'Android lit mal les vieux AVI (XviD + MP3 :
+# index en fin de fichier, trames MP3 coupées) → ERROR_CODE_IO_UNSPECIFIED.
+# Jellyfin les remuxe (son recalé, XviD converti en H.264 : il n'est pas dans
+# la liste VideoCodec du remux), comme Kodi le faisait avec ffmpeg.
+DIRECT_EXTENSIONS = {"mkv", "mk3d", "webm", "mp4", "m4v", "mov", "ts", "ogv"}
 
 # Morceaux du remux HLS que la TV peut demander : la liste de lecture
 # principale, celle des morceaux, et les morceaux eux-mêmes. Rien d'autre
@@ -418,6 +423,57 @@ def duration_seconds(item: dict[str, Any]) -> int:
         return int(int(item.get("RunTimeTicks") or 0) / jellyfin.TICKS_PER_SECOND)
     except (TypeError, ValueError):
         return 0
+
+
+async def vlc_source(db: AsyncSession, item_id: str) -> dict[str, Any]:
+    """Ce qu'il faut pour faire lire un titre par VLC (Apple TV) :
+    {suffix, audio_index, subtitle}.
+
+    `suffix` : extension du fichier d'origine (« .mkv » si Jellyfin ne la
+    donne pas). `audio_index` : None = le fichier d'origine convient (VLC
+    lira de lui-même la bonne piste) ; un index = il faut le flux remuxé avec
+    cette seule piste audio. `subtitle` : le sous-titre à joindre au lien
+    ({index, ext}), ou None. VLC ne reçoit que la vidéo : il ne voit jamais
+    le .srt de Bazarr rangé à côté, et un flux remuxé n'a plus les pistes
+    de sous-titres du MKV.
+    """
+    from app.services import appletv, subtitle_jobs
+
+    cfg = await jellyfin.get_config(db)
+    try:
+        details = await _item_details(cfg[0], cfg[1], item_id) if cfg else None
+    except httpx.HTTPError:
+        details = None
+    details = details or {}
+    suffix = PurePosixPath(str(details.get("Path") or "").replace("\\", "/")).suffix
+    sources = details.get("MediaSources") or [{}]
+    streams = (sources[0] if isinstance(sources[0], dict) else {}).get("MediaStreams") or []
+    audios = [
+        {
+            "index": stream["Index"],
+            "language": subtitle_jobs.code2(stream.get("Language")),
+            "default": bool(stream.get("IsDefault")),
+            "original": bool(stream.get("IsOriginal")),
+        }
+        for stream in streams
+        if isinstance(stream, dict)
+        and stream.get("Type") == "Audio"
+        and isinstance(stream.get("Index"), int)
+    ]
+    plan = appletv.plan_tracks(
+        audios,
+        external_subtitles(item_id, details) + embedded_subtitles(item_id, details),
+        subtitle_jobs.code2(settings.SUBTITLE_LANGUAGE),
+    )
+    subtitle = None
+    if plan["subtitle"]:
+        index, _, ext = plan["subtitle"]["url"].rsplit("/", 1)[-1].partition(".")
+        subtitle = {"index": int(index), "ext": ext}
+    return {
+        "suffix": suffix.lower() or ".mkv",
+        "audio_index": plan["audio"]["index"] if plan["remux"] else None,
+        "subtitle": subtitle,
+    }
 
 
 async def _item_details(base: str, key: str, item_id: str) -> dict[str, Any] | None:
@@ -765,9 +821,13 @@ async def _relay(
 
 
 async def open_stream(
-    db: AsyncSession, item_id: str, range_header: str | None
+    db: AsyncSession, item_id: str, range_header: str | None, warm: bool = True
 ) -> tuple[int, dict[str, str], AsyncIterator[bytes]]:
-    """Fichier d'origine (lecture directe), relayé depuis Jellyfin."""
+    """Fichier d'origine (lecture directe), relayé depuis Jellyfin.
+
+    `warm` faux : lecteur tiers (VLC de l'Apple TV), qui ne basculera jamais
+    sur le flux 1080p de l'appli Android : inutile de le préparer.
+    """
     if not ITEM_ID.match(item_id):
         raise UpstreamError(404, "Élément inconnu")
     cfg = await jellyfin.get_config(db)
@@ -776,7 +836,8 @@ async def open_stream(
     base, key = cfg
     # Le fichier est vraiment lu : c'est maintenant que préparer la bascule
     # 1080p a un sens (« Pistes texte intégrées », plus bas)
-    _warm_embedded_subtitles(base, key, item_id)
+    if warm:
+        _warm_embedded_subtitles(base, key, item_id)
     url = f"{base}/Videos/{item_id}/stream?{urlencode({jellyfin.KEY_PARAM: key, 'static': 'true'})}"
     return await _relay(url, range_header, item_id)
 

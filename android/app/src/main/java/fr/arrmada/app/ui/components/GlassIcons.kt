@@ -9,9 +9,9 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * Pictogrammes au trait de la barre du haut (outils de l'accueil TV).
- * Dessinés ici en quelques lignes plutôt que d'ajouter une bibliothèque
- * d'icônes : 5 dessins, 0 dépendance. Tracés en blanc ; la couleur réelle
+ * Pictogrammes au trait (outils de la barre du haut, menu latéral du thème
+ * Rail, menu pause). Dessinés ici en quelques lignes plutôt que d'ajouter
+ * une bibliothèque d'icônes : 0 dépendance. Tracés en blanc ; la couleur réelle
  * (blanc au repos, sombre au focus) est appliquée à l'affichage.
  *
  * Chaque tracé suit la syntaxe SVG (« M » = aller à, « L » = ligne,
@@ -36,11 +36,6 @@ object GlassIcons {
         "M4,13h7v7h-7z",
         "M13,13h7v7h-7z",
     )
-    val Board: ImageVector = stroke(
-        "board",
-        "M4,17a8,8 0 1,1 16,0",
-        "M12,17L16,12",
-    )
     val Settings: ImageVector = stroke(
         "settings",
         "M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0",
@@ -48,6 +43,42 @@ object GlassIcons {
         "M5.6,5.6l2.1,2.1M16.3,16.3l2.1,2.1M5.6,18.4l2.1,-2.1M16.3,7.7l2.1,-2.1",
     )
 
+    // ── Sections du menu latéral (thème Rail) ──
+    val Home: ImageVector = stroke( // maison
+        "home",
+        "M4,11L12,4L20,11",
+        "M6,10V20H18V10",
+    )
+    val Film: ImageVector = stroke( // écran avec le triangle « lecture »
+        "film",
+        "M4,6h16v12h-16z",
+        "M10.5,9.5L14.5,12L10.5,14.5Z",
+    )
+    val Series: ImageVector = stroke( // téléviseur sur son pied
+        "series",
+        "M4,5h16v11h-16z",
+        "M12,16V20",
+        "M8,20H16",
+    )
+    val Music: ImageVector = stroke( // deux croches
+        "music",
+        "M9,17V6L19,4V15",
+        "M5,17a2,2 0 1,0 4,0a2,2 0 1,0 -4,0",
+        "M15,15a2,2 0 1,0 4,0a2,2 0 1,0 -4,0",
+    )
+    val Moon: ImageVector = stroke( // croissant de lune : « Ce soir »
+        "moon",
+        "M19,14.5A8,8 0 1,1 9.5,5A6.5,6.5 0 0,0 19,14.5Z",
+    )
+    val Folder: ImageVector = stroke( // dossier : « Vidéos » (fichiers du NAS)
+        "folder",
+        "M4,6h6l2,3h8v10h-16z",
+    )
+    val Compass: ImageVector = stroke( // boussole : « Découvrir »
+        "compass",
+        "M4,12a8,8 0 1,0 16,0a8,8 0 1,0 -16,0",
+        "M14.8,9.2L13.2,13.2L9.2,14.8L10.8,10.8Z",
+    )
 
     // ── Barre du menu pause (façon tvOS) ──
     val Play: ImageVector = stroke(

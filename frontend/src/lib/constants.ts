@@ -25,4 +25,5 @@ export const SERVICE_META: Record<
     jellyfin: { label: "Jellyfin", color: "#00a4dc", icon: "play-circle" },
     sabnzbd: { label: "SABnzbd", color: "#fec72e", icon: "download" },
     deluge: { label: "Deluge", color: "#4a8fce", icon: "download" },
+    homeassistant: { label: "Home Assistant", color: "#18bcf2", icon: "home" },
 };

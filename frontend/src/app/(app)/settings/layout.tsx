@@ -29,6 +29,7 @@ import { useKodiSettings } from "@/hooks/use-kodi";
 import { useYamahaSettings } from "@/hooks/use-yamaha";
 import { useCastDevices, useJellyfinConfig } from "@/hooks/use-cast";
 import { useVideoRoots } from "@/hooks/use-video-roots";
+import { useShares } from "@/hooks/use-shares";
 import { EASE_OUT } from "@/lib/motion";
 import { APP_VERSION } from "@/components/settings/app-version";
 
@@ -43,6 +44,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
     const { data: castDevices } = useCastDevices();
     const { data: jellyfin } = useJellyfinConfig();
     const { data: videoRoots } = useVideoRoots();
+    const { data: shares } = useShares();
 
     const enabled = services?.filter((s) => s.is_enabled) ?? [];
     const online = enabled.filter((s) => s.last_status === "online").length;
@@ -59,6 +61,10 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <NavCount tone={jellyfin && !jellyfin.configured ? "warning" : "default"}>{castDevices.length}</NavCount>
         ) : undefined,
         "/settings/yamaha": amps ? <NavCount>{amps.length}</NavCount> : undefined,
+        // Orange si un compte a été supprimé à la main dans Jellyfin
+        "/settings/partages": shares?.items ? (
+            <NavCount tone={shares.items.some((i) => i.state === "missing") ? "warning" : "default"}>{shares.items.length}</NavCount>
+        ) : undefined,
         "/settings/dossiers": videoRoots ? (
             <NavCount tone={videoRoots.some((r) => !r.available) ? "warning" : "default"}>{videoRoots.length}</NavCount>
         ) : undefined,

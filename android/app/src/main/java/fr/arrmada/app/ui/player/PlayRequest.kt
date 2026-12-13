@@ -11,6 +11,9 @@ data class PlayRequest(
     val startSeconds: Int = 0,
     val file: String? = null, // « file » : jeton de la vidéo (écran Vidéos)
     val localSeries: Int = 0, // « file » d'une série maison : titre, épisode suivant
+    // Lancé tout seul à la suite d'un autre titre (épisode suivant, film suivant
+    // d'une saga) : l'ampli de la pièce est déjà réglé, on n'y retouche pas
+    val chained: Boolean = false,
 )
 
 /** Un titre est « vu » passé 90 % (le générique de fin ne compte pas). */

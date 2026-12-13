@@ -98,6 +98,16 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("watch_states", "profile_id", "INTEGER"),
     ("tv_requests", "profile_id", "INTEGER"),
     ("tv_requests", "profile_name", "VARCHAR(40)"),
+    # Apple TV parmi les cibles d'envoi (lecture par VLC, appairage pyatv)
+    ("cast_devices", "kind", "VARCHAR(20) NOT NULL DEFAULT 'chromecast'"),
+    ("cast_devices", "credentials", "TEXT"),
+    # Écran d'appoint : widgets par créneau horaire (ADR-023)
+    ("devices", "screen_layout", "TEXT"),
+    # Partages : périmètre « sélection de titres » (ADR-024)
+    ("guest_shares", "scope", "VARCHAR(20)"),
+    ("guest_shares", "titles", "JSON"),
+    ("guest_shares", "blocked_reason", "VARCHAR(300)"),
+    ("guest_shares", "lists", "JSON"),  # listes de titres réutilisables
 )
 
 

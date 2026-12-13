@@ -6,6 +6,8 @@ from fastapi import APIRouter
 
 from app.api.activity import router as activity_router
 from app.api.activity_timeline import router as activity_timeline_router
+from app.api.ai_actions import router as ai_actions_router
+from app.api.ai_journal import router as ai_journal_router
 from app.api.ai_search import router as ai_search_router
 from app.api.ambient import router as ambient_router
 from app.api.analytics import router as analytics_router
@@ -15,6 +17,7 @@ from app.api.artwork import router as artwork_router
 from app.api.auth import router as auth_router
 from app.api.calendar import router as calendar_router
 from app.api.cameras import router as cameras_router
+from app.api.cast import public_router as cast_public_router
 from app.api.cast import router as cast_router
 from app.api.cleanup import router as cleanup_router
 from app.api.copilot import router as copilot_router
@@ -40,6 +43,7 @@ from app.api.profiles import router as profiles_router
 from app.api.prowlarr_stats import router as prowlarr_stats_router
 from app.api.quality import router as quality_router
 from app.api.recommendations import router as recommendations_router
+from app.api.remux import router as remux_router
 from app.api.requests import router as requests_router
 from app.api.sabnzbd_config import router as sabnzbd_config_router
 from app.api.sagas import router as sagas_router
@@ -47,9 +51,11 @@ from app.api.search import router as search_router
 from app.api.services import router as services_router
 from app.api.settings import router as settings_router
 from app.api.setup import router as setup_router
+from app.api.shares import router as shares_router
 from app.api.stack import router as stack_router
 from app.api.subtitles import router as subtitles_router
 from app.api.system import router as system_router
+from app.api.trakt import router as trakt_router
 from app.api.trash_guides import router as trash_guides_router
 from app.api.tv import router as tv_router
 from app.api.videos import router as videos_router
@@ -92,6 +98,7 @@ api_router.include_router(kodi_router)
 api_router.include_router(yamaha_router)
 api_router.include_router(activity_timeline_router)
 api_router.include_router(cast_router)
+api_router.include_router(cast_public_router)  # liens signés lus par VLC (Apple TV)
 api_router.include_router(devices_router)
 api_router.include_router(links_router)  # QR codes TV → web app (ADR-003 § 7)
 api_router.include_router(ambient_router)  # Écran d'appoint du salon (tablette)
@@ -105,9 +112,11 @@ api_router.include_router(calendar_router)
 api_router.include_router(system_router)
 api_router.include_router(prowlarr_stats_router)
 api_router.include_router(quality_router)
+api_router.include_router(remux_router)  # Santé › Remux à alléger (ADR-021)
 api_router.include_router(cleanup_router)
 api_router.include_router(ai_search_router)
 api_router.include_router(copilot_router)  # Copilote : IA avec outils en lecture (ADR-017)
+api_router.include_router(ai_journal_router)  # Journal de l'agent IA : quoi, pourquoi, annuler
 api_router.include_router(subtitles_router)
 api_router.include_router(cameras_router)  # Caméras Eufy : pop-up sur la TV
 api_router.include_router(android_router)  # Mises à jour de l'appli Android (ADR-009)
@@ -118,3 +127,6 @@ api_router.include_router(
     music_router
 )  # Musique : Lidarr (bibliothèque, demandes), Jellyfin (écoute)
 api_router.include_router(sagas_router)  # Sagas de films : collections Radarr (TMDB)
+api_router.include_router(ai_actions_router)  # Assistant IA qui agit (ADR-018)
+api_router.include_router(trakt_router)  # Trakt : notes et lecture en direct (ADR-022)
+api_router.include_router(shares_router)  # Partages : invités Jellyfin (ADR-024)

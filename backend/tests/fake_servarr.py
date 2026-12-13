@@ -52,10 +52,24 @@ class FakeServarr:
         self.library: list[dict[str, Any]] = []
         #: fichiers d'épisodes (Sonarr) : [{id, seriesId, languages, …}]
         self.episode_files: list[dict[str, Any]] = []
-        #: commandes reçues (POST /command) : recherches lancées
-        self.commands: list[dict[str, Any]] = []
         #: option Radarr « Unmonitor Deleted Movies »
         self.unmonitor_deleted = False
+        #: releases rendues par la recherche interactive, par identifiant de film
+        #: (un entier à la place de la liste : la recherche répond ce code d'erreur)
+        self.releases: dict[int, list[dict[str, Any]] | int] = {}
+        self.media_management: dict[str, Any] = {
+            "recycleBin": "/media/.recycle_bin",
+            "recycleBinCleanupDays": 30,
+        }
+        #: commandes reçues (POST /command), releases envoyées au client de
+        #: téléchargement (POST /release) et fichiers supprimés
+        self.commands: list[dict[str, Any]] = []
+        self.grabs: list[dict[str, Any]] = []
+        self.grab_status = 200
+        self.deleted_files: list[int] = []
+        # Suppression d'un fichier : "lost" = faite, mais la réponse n'arrive
+        # jamais (gros fichier déplacé vers la corbeille) ; "failed" = refusée.
+        self.delete_mode = "ok"
         #: (méthode, chemin) de chaque écriture reçue
         self.writes: list[tuple[str, str]] = []
         self._next_id = 100
@@ -121,6 +135,44 @@ class FakeServarr:
         if method == "GET" and path in ("/movie", "/series"):
             return httpx.Response(200, json=copy.deepcopy(self.library))
 
+        m = re.fullmatch(r"/movie/(\d+)", path)
+        if method == "GET" and m:
+            found = [i for i in self.library if i["id"] == int(m.group(1))]
+            if not found:
+                return httpx.Response(404, json={"message": "NotFound"})
+            return httpx.Response(200, json=copy.deepcopy(found[0]))
+        if method == "GET" and path == "/config/mediamanagement":
+            return httpx.Response(200, json=self.media_management)
+        if method == "GET" and path == "/release":
+            movie_id = int(request.url.params.get("movieId") or 0)
+            if isinstance(self.releases.get(movie_id), int):  # indexeurs en panne
+                return httpx.Response(self.releases[movie_id], json={"message": "erreur"})
+            return httpx.Response(200, json=copy.deepcopy(self.releases.get(movie_id, [])))
+        m = re.fullmatch(r"/moviefile/(\d+)", path)
+        if method == "DELETE" and m:
+            file_id = int(m.group(1))
+            if self.delete_mode == "failed":
+                return httpx.Response(500, json={"message": "disque en lecture seule"})
+            for item in self.library:
+                if (item.get("movieFile") or {}).get("id") == file_id:
+                    item["hasFile"] = False
+                    item.pop("movieFile", None)
+                    self.deleted_files.append(file_id)
+                    if self.unmonitor_deleted:  # option « Unmonitor Deleted Movies »
+                        item["monitored"] = False
+                    if self.delete_mode == "lost":
+                        raise httpx.ReadTimeout("", request=request)
+                    return httpx.Response(200, json={})
+            return httpx.Response(404, json={"message": "NotFound"})
+        if method == "POST" and path == "/release":
+            if self.grab_status != 200:
+                return httpx.Response(self.grab_status, json={"message": "envoi refusé"})
+            self.grabs.append(body)
+            return httpx.Response(200, json=body)
+        if method == "POST" and path == "/command":
+            self.commands.append(body)
+            return httpx.Response(201, json={**body, "id": self._id(), "status": "queued"})
+
         if method == "POST" and path == "/customformat":
             if any(cf["name"].lower() == body["name"].lower() for cf in self.custom_formats):
                 return httpx.Response(400, json=[{"errorMessage": "Must be unique"}])
@@ -152,7 +204,7 @@ class FakeServarr:
             self.definitions = [by_id.get(d["id"], d) for d in self.definitions]
             return httpx.Response(202, json=body)
 
-        # Fiche d'un film / d'une série, fichiers, commandes (version par titre)
+        # Fiche d'un film / d'une série (écriture), fichiers d'épisodes (version par titre)
         m = re.fullmatch(r"/(movie|series)/(\d+)", path)
         if m and method in ("GET", "PUT"):
             item = next((i for i in self.library if i["id"] == int(m.group(2))), None)
@@ -164,24 +216,11 @@ class FakeServarr:
                 item.clear()
                 item.update(body)
             return httpx.Response(200 if method == "GET" else 202, json=copy.deepcopy(item))
-        m = re.fullmatch(r"/moviefile/(\d+)", path)
-        if method == "DELETE" and m:
-            for item in self.library:
-                if (item.get("movieFile") or {}).get("id") == int(m.group(1)):
-                    item.pop("movieFile")
-                    item["hasFile"] = False
-                    if self.unmonitor_deleted:
-                        item["monitored"] = False
-                    return httpx.Response(200, json={})
-            return httpx.Response(404, json={"message": "NotFound"})
         if method == "GET" and path == "/episodefile":
             series_id = int(request.url.params.get("seriesId", 0))
             return httpx.Response(
                 200, json=[f for f in self.episode_files if f.get("seriesId") == series_id]
             )
-        if method == "POST" and path == "/command":
-            self.commands.append(body)
-            return httpx.Response(201, json={**body, "id": self._id(), "status": "queued"})
 
         if method == "PUT" and path in ("/movie/editor", "/series/editor"):
             ids = set(body.get("movieIds") or body.get("seriesIds") or [])

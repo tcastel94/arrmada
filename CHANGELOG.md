@@ -42,6 +42,321 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - « Chercher » ne remplace pas toujours : Radarr compare d'abord la qualité, un Blu-ray en VO n'est pas remplacé par un WEB en VF. D'où « Remplacer maintenant »
 - Vérifié : 32 tests serveur sur un faux Radarr / Sonarr à état (création du profil, profil existant intact, ordre des opérations du remplacement, film remis sous surveillance, lot, ancienne route « profil par média »), 3 parcours Playwright. Les 16 profils TRaSH utilisés ont été relus sur le dépôt TRaSH du jour. Pas essayé sur un vrai Radarr / Sonarr dans l'environnement de la modification
 
+### Appli TV : Lecture/Pause relance depuis le menu pause (APK 2.16.2)
+
+Ce que tu avais relevé : sur la Shield, le bouton du milieu met bien en pause, mais un second appui ne relance pas la lecture.
+
+#### Fixed
+- **Touche Lecture/Pause de la télécommande, menu pause ouvert** : elle relance la lecture et referme le menu. Avant, elle mettait en pause mais n'avait plus aucun effet une fois le menu ouvert ; il fallait aller sur « Reprendre ». Même chose pour la touche Lecture seule et pour Espace sur un clavier. OK et les flèches restent au menu (OK clique sur le bouton qui a le focus), Pause n'y fait rien. Touche maintenue : seul le premier appui compte, le menu ne s'ouvre et ne se referme pas en boucle
+
+#### Tests
+- Règle des touches : menu ouvert, Lecture/Pause, Lecture et Espace relancent ; OK, Entrée, les flèches, Pause, Suivant et Retour rapide restent au menu, même avec une carte de qualité ou un épisode suivant en attente ; une touche maintenue ne bascule qu'une fois, les flèches gardent leur accélération. Le chemin du bouton OK au centre du pavé (appui puis relâchement séparés, image par image) a été rejoué en simulation : il relance bien
+
+### Appli TV : finitions du menu pause (APK 2.16.1)
+
+Les quatre petits défauts relevés à la relecture de la 2.16.0, plus un vrai défaut de télécommande trouvé en écrivant leurs tests.
+
+#### Fixed
+- **Retour de la filmographie d'un acteur** (onglet Distribution du menu pause) : le focus revient sur l'acteur qu'on avait ouvert. Avant, il retombait sur le premier de la rangée, dans tous les thèmes
+- **Rappel de la touche Retour** en haut du menu pause : « Fermer le panneau » quand le panneau Sous-titres ou Qualité est ouvert (Retour le referme), « Quitter la lecture » sinon. Avant, il annonçait toujours « Quitter la lecture », Classique compris
+- **Thème Cinéma, pastilles Audio / Sous-titres / Qualité** : la largeur se partage équitablement. Avec des valeurs longues (« Commentaire audio du réalisateur »), chaque pastille garde son nom entier et le début de sa valeur ; avant, la dernière (Qualité) était écrasée jusqu'à ne montrer que « … »
+- **Thème Mosaïque, cartes sur l'image** (Épisode suivant, Passer en 1080p ?) : liseré gris translucide au lieu d'un liseré légèrement bleu ; le bleu reste réservé à ce qui avance
+
+#### Tests
+- 21 nouveaux tests « télécommande » (191 au total) : rappel de Retour panneau ouvert et fermé, Retour du panneau Qualité, Haut depuis un choix de panneau, Haut depuis la distribution, retour de filmographie sur le bon acteur (quatre thèmes), valeurs longues en Cinéma ; un test vérifie qu'aucun liseré de carte n'est bleuté. Capture 61 : menu pause Cinéma avec trois valeurs longues
+
+### Appli TV : menu pause aux couleurs du thème (APK 2.16.0)
+
+Le menu pause et ce qui s'affiche par-dessus le film suivent maintenant le thème choisi dans *Réglages › Thème*, comme l'accueil et la fiche film. Ce que tu avais relevé : « tu n'as pas du tout touché le menu pause ». Classique ne change pas, au pixel près.
+
+#### Added
+- **Menu pause Cinéma** : « En pause » et l'heure en haut, titre en grandes capitales, « Reste … · fini vers … », une rangée Reprendre / Audio / Sous-titres / Qualité où **chaque bouton affiche le réglage en cours** (« Audio Français », « Sous-titres Aucun », « Qualité Original »), barre de lecture découpée en chapitres, onglets soulignés de bleu
+- **Menu pause Rail** : l'affiche à gauche, le fil « Films › Science-fiction », le titre et « 2021 · 2 h 35 · Reste … », les réglages en tuiles (nom en haut, valeur dessous), onglets en pastilles, chapitres légendés sous l'image
+- **Menu pause Mosaïque** : tableau de tuiles, temps écoulé en grands chiffres ; la tuile Reprendre, plus large, rappelle le chapitre en cours (« Chapitre 3 · … », ou « À 42:10 » sans chapitres)
+- **Panneaux Sous-titres et Qualité, Réglages audio** à la forme du thème : cartes de piste aux tailles et coins du thème ; Réglages audio en sections (Cinéma), en deux colonnes (Rail) ou en tuiles avec « 7.2.2 enceintes » en grands chiffres (Mosaïque). Mêmes réglages d'ampli, dans le même ordre
+- **Cartes sur l'image** au style du thème : Passer l'intro, Passer en 1080p ?, Épisode suivant (qui nomme maintenant la série : « The Expanse · S02E05 »), note Trakt (affiche du titre en Rail, note en grand en Mosaïque) et « Précédemment dans »
+- Vidéo hors médiathèque (écran Vidéos) : sans fiche, le menu pause affiche le nom du fichier, sans surtitre ni affiche, et le focus reste sur Reprendre
+
+#### Fixed
+- **Bas depuis Reprendre** mène aux onglets (il sautait directement dans les chapitres), dans tous les thèmes
+- **Retour depuis Réglages audio** revient sur le bouton Audio (il revenait sur Reprendre)
+- L'heure de fin est arrondie comme « fini vers » : plus de 22:39 et 22:40 sur le même écran
+- **L'heure, « fini vers » et « Fin à » avancent pendant la pause** : elles restaient sur l'heure d'ouverture du menu (pause de 20 minutes = fin annoncée 20 minutes trop tôt)
+- Réglages audio : un groupe de réglages d'ampli trop large passe à la ligne au lieu d'écraser sa dernière pastille (« Muet » disparaissait dans une colonne étroite)
+
+#### Tests
+- 81 nouveaux tests « télécommande » (170 au total) : menu pause, panneaux, Réglages audio et cartes de lecture dans les quatre thèmes (focus, Retour, valeurs affichées, couleur des surtitres, heure qui avance, noms d'acteurs entiers, tout tient à l'écran, la note Trakt se donne toujours aux flèches et à OK). Captures 52 à 60 (menu pause, panneaux, Réglages audio, cartes, note Trakt, « Précédemment dans » dans chaque thème) ; les captures Classique restent la référence
+
+#### Non vérifié sans Shield
+- Lisibilité à 3 m des petites capitales et des valeurs sous les boutons. En cas de souci : *Réglages › Thème › Classique* remet le menu pause d'avant
+
+### Appli TV : nouvelle interface « Cinéma » et thèmes au choix (APK 2.15.0)
+
+L'accueil et la fiche film de l'appli TV sont refaits pour la Shield ([ADR-025](docs/adr/025-themes-appli-tv.md)). Ce que tu as validé : la piste « Cinéma » devient l'interface, les pistes « Rail » et « Mosaïque » deviennent des thèmes, le Tableau de bord disparaît.
+
+#### Added
+- **Réglages › Thème** : Cinéma (par défaut, y compris après la mise à jour), Rail, Mosaïque, ou Classique (l'interface d'avant). Une pastille par thème, la description du thème au focus, appliqué tout de suite et retenu par appareil
+- **Thème Cinéma** : menu du haut court (Accueil, Films, Séries, Musique, Ce soir, Plus ; Rechercher, Téléchargements, heure), grand titre sur l'image du film, « Reste 1 h 52 · fini vers 22:40 », une rangée à la fois ; **Plus** range Vidéos, Découvrir, Applis et Réglages
+- **Rangée « En ce moment »** sur l'accueil : tuiles **Ce soir** (ce qui sera fini avant l'heure choisie) et **Téléchargements** (nombre en cours, prochain prêt). Elle se déplace ou se masque dans *Réglages › Rangées de l'accueil*, comme les autres
+- **Thème Rail** : menu latéral qui se déplie au focus (Gauche pour l'ouvrir, Droite revient sur la vignette quittée), carte « à la une », titres sous les vignettes ; fiche avec l'affiche à gauche et une carte par ligne technique
+- **Thème Mosaïque** : grandes tuiles Reprendre, Ce soir et Téléchargements, puis les rangées en affiches ; fiche avec un grand titre, le boîtier et son disque, des tuiles Notes, Image, Son, Sous-titres
+- **Fiche film par thème** : mêmes boutons et mêmes règles partout (Reprendre au bon endroit, Depuis le début, Bande-annonce, Ma liste, OK sur un acteur ouvre sa filmographie), mise en page propre à chaque thème
+- Le bleu ne sert qu'à ce qui est en cours (progression, élément actif) : surtitres (« REPRENDRE », « FILM · SCIENCE-FICTION · 2021 ») et étiquettes des tuiles en gris clair
+- Polices embarquées dans l'APK (Geist, Unbounded, DM Sans, Bricolage Grotesque, Playfair Display ; licence OFL, `android/licenses/`) : rien n'est téléchargé au lancement
+- 85 tests « télécommande » sans appareil (touches simulées, élément au focus vérifié) dans les quatre thèmes : focus de départ sur le premier titre à reprendre, tuiles, menu, Réglages atteignables même sur un accueil vide, Retour, retour d'une fiche, thème changé accueil ouvert, boutons de la fiche film, réglage Thème, couleur des surtitres
+
+#### Changed
+- Sur l'accueil TV, **Retour ramène le focus sur le menu** dans tous les thèmes ; un second Retour quitte l'appli
+- **En revenant d'une fiche, le focus revient sur la carte quittée** (avant : sur la première carte, souvent plus à l'écran, et la télécommande ne répondait plus). Carte disparue entre-temps (film fini) : le focus va sur « Accueil » dans le menu
+- Téléphone et tablette : mise en page inchangée, seule la police suit le thème
+- Cartes de piste (Sous-titres, Réglages audio) un peu plus larges : « Audiodescription · Dolby Digital · Stéréo » tient sur une ligne avec les nouvelles polices
+
+#### Removed
+- **Écran Tableau de bord de l'appli** (TV, tablette, téléphone). La route serveur `/api/kodi/dashboard` reste : l'add-on Kodi s'en sert
+
+#### Non vérifié sans Shield
+- Fluidité réelle (dépliage du rail, défilement des rangées), marges de sécurité de ta TV, confort à 3 m. En cas de souci : *Réglages › Thème › Classique* remet l'interface d'avant
+
+### Lecteur de l'appli TV : son coupé, épisode suivant, « format non reconnu » (APK 2.14.0)
+
+Corrections faites à la lecture du code du lecteur (Media3 1.5.1), sans Shield sous la main : le **journal de lecture** ajouté ici sert à vérifier sur ta TV, et à trouver ce qui resterait.
+
+#### Fixed
+- **Plus de son après un accroc du décodeur audio.** Le secours « son décodé par l'appli » (FFmpeg) coupait le décodeur d'Android, mais la piste restait rattachée à ce décodeur coupé : plus aucun son, alors qu'une bulle annonçait le contraire. Le décodeur d'Android est maintenant masqué au lecteur, la piste passe réellement à FFmpeg, et l'appli vérifie que la piste est lue ; sinon elle revient aux décodeurs d'Android
+- **Une erreur en cours d'épisode arrêtait la lecture** sur un message de « format » (« Format vidéo non pris en charge », « Sortie audio impossible (format non accepté…) »), même quand le fichier était bon : décodeur repris par Android, liaison HDMI coupée une seconde, coupure réseau. Le lecteur se relance maintenant seul, au même endroit : jusqu'à 3 essais espacés pour la sortie son et le réseau, puis un saut de 5 s et de 15 s si un passage du fichier est illisible, 6 reprises au plus en 5 minutes. Les fichiers de l'écran Vidéos et des séries maison (Naruto Kai…), qui n'avaient aucun secours, en profitent aussi
+- **Épisode suivant : l'ampli était re-réglé à chaque épisode** (allumage, entrée, programme sonore, **volume du préréglage**, voix, basses), pile au moment où le nouveau lecteur ouvrait le son. Comme Kodi avec sa liste de lecture, le préréglage n'est plus envoyé qu'au lancement à la main ; le volume choisi à la télécommande reste, et le programme sonore n'est renvoyé que s'il change
+- **Épisode suivant : deux lecteurs en même temps.** Le lecteur de l'épisode fini jouait encore pendant le fondu entre les deux écrans, et celui du suivant pouvait trouver le décodeur ou la sortie son occupés. Le lecteur est arrêté avant de changer d'écran, et le suivant n'est créé qu'une fois le précédent libéré (400 ms de marge, 3 s d'attente au plus). Les bandes-annonces passent par le même sas
+- Messages d'erreur : ils disent si c'est **le son ou l'image** qui coince (« Le décodeur du son a lâché, malgré plusieurs reprises », « Sortie son impossible : l'ampli ou la TV n'accepte pas ce son, ou la liaison HDMI s'est interrompue ») et ne parlent plus de « format » quand ce n'en est pas un. Une sortie son refusée ne lance plus une conversion inutile par Jellyfin
+
+#### Added
+- **Journal de lecture** : le lecteur note ce qu'il fait (ce que la liaison HDMI annonce, pistes du fichier, décodeurs ouverts, sortie son, erreurs, reprises tentées, commandes à l'ampli) et l'envoie au serveur à chaque erreur, à chaque reprise réussie et à la fin du titre. À lire dans la web app (**Journal d'activité › Lectures**, une ligne par accroc), dans `data/player-logs/<date>-<appareil>.log` (30 fichiers gardés) ou par `docker logs arrmada 2>&1 | grep player-log`. Mode d'emploi : [android/README.md](android/README.md#journal-de-lecture-son-ou-image-qui-lâche)
+- Serveur : `POST /api/tv/player-log`, réservé aux appareils appairés ; ce que la TV envoie est borné (250 lignes de 500 caractères, 5 Mo par fichier) et le nom du fichier est fabriqué par le serveur. Un serveur plus ancien ignore le journal sans gêner la lecture. 10 tests serveur, 32 tests de l'appli
+
+### Partages : partage titre par titre
+
+#### Added
+- **Une sélection de titres par invité** ([ADR-024](docs/adr/024-partage-invites.md)) : en plus de « toute la médiathèque » et « certaines bibliothèques », un invité peut être limité aux films et séries que tu choisis. Icône *Choisir les titres* sur sa ligne : recherche dans la médiathèque, Ajouter, Enregistrer. Pour une série, tous les épisodes suivent, y compris ceux à venir. 500 titres au plus
+- Tant qu'aucun titre n'est choisi, l'invité ne voit rien (jamais tout) ; un titre pas encore dans Jellyfin est marqué « pas encore disponible » et apparaît tout seul une fois arrivé
+- **Rattrapage automatique toutes les 15 minutes** : film remplacé par une meilleure version, titre fraîchement téléchargé, écriture que Jellyfin avait refusée
+- **Garde-fou « Bloqué par sécurité »** : après chaque changement, ArrMada compte ce que le compte de l'invité voit réellement dans Jellyfin. S'il voit plus que sa sélection, son compte est coupé jusqu'à ce que ce soit corrigé
+- Serveur : `scope` et `titles` sur `POST /api/shares` et `PATCH /api/shares/{id}` ; les invités existants gardent leur périmètre. 38 tests serveur et 4 tests navigateur en plus
+
+- **« Partager avec… » sur la fiche d'un film ou d'une série** (menu « ⋯ ») : coche les invités qui peuvent regarder ce titre, sans passer par les réglages. Seuls les invités limités à une sélection de titres sont cochables ; les autres sont affichés avec la raison. 3 tests navigateur
+
+- **Listes de titres réutilisables** (Réglages › Partages › Listes de titres) : une liste (« Dessins animés », « Films de Noël ») se partage à plusieurs invités. Tu la modifies une fois, tous les abonnés suivent. Un invité voit ses titres propres plus ceux de ses listes ; on l'abonne depuis « Choisir les titres » sur sa ligne. 20 listes au plus. Serveur : `POST /api/shares/lists`, `PATCH/DELETE /api/shares/lists/{id}`, champ `lists` sur un invité. 8 tests serveur, 4 tests navigateur
+
+#### Fixed
+- **Un titre partagé à un invité n'apparaissait pas chez lui** : Jellyfin ne rend une fiche qu'au nom d'un utilisateur, pas avec une clé API seule ; ArrMada ne parvenait donc à étiqueter aucun film. Les fiches sont maintenant lues au nom d'un compte administrateur
+
+#### Changed
+- ArrMada écrit des étiquettes `arrmada-invite-…` sur les fiches Jellyfin des titres partagés à l'unité (tes propres étiquettes ne sont pas touchées)
+
+### Partages : inviter un proche à regarder depuis chez lui
+
+#### Added
+- **Réglages › Partages** ([ADR-024](docs/adr/024-partage-invites.md)) : « Inviter quelqu'un » crée pour ton proche un compte Jellyfin aux droits verrouillés (ni téléchargement, ni suppression, ni réglages) et te donne le texte à lui envoyer : adresse, identifiant, mot de passe. Il installe l'appli Jellyfin sur sa TV ou son téléphone et regarde depuis chez lui. ArrMada reste sur ton réseau : seul Jellyfin est publié sur Internet
+- Par invité : bibliothèques visibles (ou toute la médiathèque), débit maximum (8 Mb/s par défaut), appareils connectés en même temps (2 par défaut), date de fin facultative. 10 invités au plus
+- **Mot de passe à usage unique** : généré par ArrMada, affiché une seule fois, jamais stocké ; « Nouveau mot de passe » en génère un autre
+- **Suspendre, réactiver, supprimer** un invité ; un accès arrivé à son terme est coupé tout seul (vérifié toutes les 15 minutes)
+- **Adresse de Jellyfin depuis Internet** : `https://` obligatoire, bouton Tester qui vérifie que l'adresse mène bien à ton Jellyfin
+- Un compte bloqué par Jellyfin après 5 mots de passe faux s'affiche « Bloqué dans Jellyfin », avec un bouton Débloquer
+- Avertissement quand aucun proxy connu n'est déclaré dans Jellyfin : dans ce cas le plafond de débit n'est pas appliqué
+- Guide [Ouvrir Jellyfin sur Internet](docs/partage-invites.md) : reverse proxy, HTTPS, ce qu'il ne faut jamais ouvrir
+- Serveur : `GET/POST /api/shares`, `PATCH/DELETE /api/shares/{id}`, `POST /api/shares/{id}/password`, `PUT /api/shares/public-url`, `POST /api/shares/public-url/test`, réservées à la web app. Jellyfin 10.10 minimum. 43 tests serveur, 5 tests navigateur
+
+### Écran du salon : widgets par créneau horaire, météo et maison
+
+#### Added
+- **Affichage au repos réglable par écran** ([ADR-023](docs/adr/023-widgets-ecran.md)) : Réglages › Kodi › Appareils › l'écran › « Affichage au repos ». Widgets au choix et dans l'ordre (Horloge, Ce soir, À venir, Téléchargements, Ampli, Météo, Maison), et jusqu'à 12 créneaux horaires (un créneau 23:00 → 07:00 passe minuit). La tablette bascule toute seule à l'heure dite
+- **Home Assistant**, en lecture seule, dans Réglages › Services (jeton d'accès longue durée) : widget **Météo** (maintenant et 3 jours) et widget **Maison** (8 capteurs au plus, valeurs lisibles : « Ouverte », « 21,5 °C »). La tablette ne reçoit que les valeurs, jamais les identifiants d'entités
+- Horloge seule : grande horloge centrée (créneau de nuit)
+- **Appli Android : mode écran d'appoint** (Réglages › Passer en mode écran d'appoint) : la page `/ecran` en plein écran, toujours allumée, luminosité réglée par la page sans licence Fully Kiosk ; ArrMada peut devenir l'appli d'accueil de la tablette (démarrage automatique). Sortie : 5 touchers rapides dans le coin en haut à gauche
+
+#### Fixed
+- **Mode écran : impossible de revenir à l'appli** une fois la page appairée (Retour ne faisait rien, et le geste du coin n'était pas visible). Un petit bouton « ⋮ » presque transparent en haut à droite et la touche Retour ouvrent maintenant le menu (Recharger, Réglages ArrMada, Quitter le mode écran) ; Quitter demande une confirmation
+- Tablette en paysage (1280 × 800) : au repos, les panneaux du bas étaient coupés ; pendant le générique, Sous-titres, Son et Fiche sortaient de l'écran
+
+### Trakt : ma note partout
+
+#### Added
+- **Carte de fin de lecture pré-remplie** : quand tu revois un titre, la carte part de ta note Trakt actuelle (« Ta note actuelle : 3,5 ★ ») ([ADR-022](docs/adr/022-trakt-notes.md))
+- **Fiches de la TV** : « Ma note ★ 3,5 » s'affiche à côté des notes IMDb / TMDB d'un film, et dans la ligne d'infos d'une série. Elle est relue au retour du lecteur
+- **Fiches de la web app** : ligne « Ma note Trakt » avec 5 étoiles cliquables (moitié gauche = demi-étoile, aperçu au survol). Si plusieurs profils sont reliés, tu choisis pour qui tu notes
+- Serveur : `GET /api/trakt/ratings` (notes d'un film ou d'une série, ses saisons et ses épisodes). Elles sont gardées 10 minutes par profil et oubliées dès qu'une note part d'ArrMada
+
+### Trakt : noter chaque film et épisode à la fin
+
+#### Added
+- **Notes de fin de lecture sur la TV** ([ADR-022](docs/adr/022-trakt-notes.md)) : à la fin d'un film ou d'un épisode vu au-delà de 90 %, une carte de 5 étoiles apparaît.
+  - Télécommande : ← / → par demi-étoile, chiffres 1 à 5 pour des étoiles pleines, OK pour noter, Retour pour passer.
+  - Au dernier épisode d'une saison, la carte propose aussi de noter la saison ; au dernier épisode d'une série terminée, la série.
+  - Les notes partent sur le compte Trakt du profil qui regarde (1 à 10 sur Trakt)
+- **Historique Trakt en direct** : lecture, pause et arrêt sont relayés à Trakt par le serveur. Passé 80 %, le titre est marqué vu
+- **Paramètres › Trakt** : chaque profil (Famille, Jeff, Morgane…) relie son propre compte avec un code à taper sur trakt.tv/activate ; bouton Délier. Un profil sans compte n'est jamais sollicité
+- `TRAKT_CLIENT_ID` : le Client ID d'une application créée sur trakt.tv (« My Apps »), transmis au conteneur par le `docker-compose.yml`. Pas de secret à fournir : les nouvelles applications Trakt n'en ont plus (`TRAKT_CLIENT_SECRET` reste accepté pour une ancienne application)
+
+### Envoyer un film sur une Apple TV
+
+#### Added
+- **Apple TV parmi les appareils d'envoi** : *Réglages › Cast & Jellyfin › Scanner le réseau* la détecte à côté des Chromecast. Le serveur lui fait ouvrir le film dans **VLC** (gratuit, à installer sur l'Apple TV), qui lit le fichier d'origine sans transcodage
+- **Appairage en deux codes** : bouton *Appairer* sur la ligne de l'Apple TV, puis les deux codes à 4 chiffres qu'elle affiche à la suite. À faire une fois
+- **Web app** : l'Apple TV apparaît dans le menu **Sur la TV** des fiches et de la page Reprendre, et dans la boîte **Caster** (avec pause, lecture, arrêt)
+- **Appli Android** (téléphone, tablette) : l'Apple TV apparaît dans **Lire sur une TV**, sans mise à jour de l'appli
+- **Reprise et « vu » partagés** : la position est relevée toutes les 30 secondes pendant la lecture, et à l'arrêt demandé depuis ArrMada ; « vu » à 90 %
+- **Sous-titres de Bazarr** : le `.srt` posé à côté du fichier est joint au lien, VLC l'affiche. Même règle que l'appli Android : son étranger → sous-titres français complets ; son déjà en français → seulement les « forcés »
+- **Langue choisie d'office**, comme dans l'appli Android : titre étranger avec sous-titres français → VO + sous-titres ; sinon la piste française. Quand cette piste n'est pas celle par défaut du fichier, VLC reçoit un flux remuxé par Jellyfin qui ne porte qu'elle (image copiée telle quelle)
+- Le lien donné à VLC est signé par le serveur et expire au bout de 18 heures : la clé Jellyfin ne quitte pas le serveur
+
+#### Fixed
+- **Scanner le réseau** répondait « Scan impossible : Internal Server Error » sur une installation PostgreSQL dès qu'un appareil déjà enregistré était retrouvé (date avec fuseau écrite dans une colonne sans fuseau). SQLite n'était pas touché
+
+#### Limites
+- La langue n'est pas modifiable depuis ArrMada : c'est la règle automatique qui décide. Pendant un flux remuxé, VLC ne propose que la piste audio choisie, et la reprise partagée est estimée à une trentaine de secondes près (tvOS ne dit plus où en est la lecture)
+- La lecture démarre toujours au début : le lien VLC ne sait pas reprendre en cours de film
+- Films et épisodes de la médiathèque seulement (pas les vidéos « maison »)
+- L'Apple TV doit pouvoir joindre le serveur ArrMada sur le réseau local. Depuis l'extérieur (VPN, nom de domaine), régler `PUBLIC_WEB_URL` sur l'adresse locale du serveur
+- L'envoi direct en AirPlay n'est pas utilisé : sous tvOS 27, l'Apple TV accepte la commande mais ne lit rien
+
+### Remux à alléger
+
+#### Added
+- **Santé médiathèque › Remux** ([ADR-021](docs/adr/021-remux-a-alleger.md)) : la liste complète des films dont le fichier est un remux que leur profil qualité n'autorise plus, du plus lourd au plus léger, avec la taille, le profil, le gain estimé et le total récupérable. Option pour compter aussi les Remux-1080p
+- **Remplacer un remux** (une ligne, ou un lot de 10 films au plus) : ArrMada cherche chez les indexeurs une version plus légère acceptée par le profil, la met en téléchargement, puis seulement supprime le fichier du remux. Le film reste dans Radarr, surveillé. Un film sans remplaçant plus léger garde son remux
+- Confirmation avant chaque lot : nombre de films, place occupée, gain estimé, et ce que devient le fichier (corbeille de Radarr et délai avant vidage, ou suppression définitive si aucune corbeille n'est réglée)
+- **Garder le remux** d'un film : un clic le passe dans un profil qui l'autorise (« films d'exception »), il sort de la liste
+- Les films non surveillés, ou trop petits pour être de vrais remux (qualité mal détectée), sont affichés avec la raison et ne sont pas remplaçables
+- **Agent IA** : `list_heavy_remux` (inventaire complet côté serveur, sans la limite de 100 résultats de la recherche) et `replace_remux` (même remplacement, avec la carte de validation). Chaque remplacement est inscrit au journal d'activité
+
+#### Fixed
+- Un remux bien retiré n'est plus annoncé en erreur. Déplacer 78 Go vers la corbeille de Radarr prend plus de 30 secondes : ArrMada cessait d'attendre et affichait « le remux n'a pas pu être retiré () » alors qu'il l'était. Il attend maintenant jusqu'à 15 minutes, et relit le film dans Radarr avant de parler d'erreur
+- La tuile « Remplaçables » n'affiche plus le nombre deux fois (« 147 147 films »)
+
+#### Changed
+- L'agent pouvait baisser un profil mais pas remplacer les remux déjà présents : c'est désormais sa seule suppression de fichier, limitée à ce cas. Il ne supprime toujours aucun titre
+
+### Musique : « Télécharger » marche aussi pour les torrents
+
+#### Fixed
+- Recherche manuelle d'un album, bouton **Télécharger** : « Envoi impossible : String should have at most 2000 characters » sur les releases torrent (kickasstorrents…). Leur identifiant est le lien magnet complet, avec tous ses trackers, et il dépasse 2 000 caractères. La limite passe à 32 000
+
+### Agent IA : il modifie les profils qualité
+
+#### Added
+- **L'agent change lui-même un profil qualité** de Radarr ou de Sonarr quand tu le lui demandes ([ADR-020](docs/adr/020-agent-ia-profils-qualite.md)) : décocher ou cocher des qualités, changer le seuil, autoriser ou non les mises à niveau. Avant, il listait les clics à faire
+- Il sait aussi **copier un profil** (garder un profil « Remux » pour quelques films), **passer des titres d'un profil à un autre**, et **appliquer un profil des TRaSH Guides** avec ses formats et ses scores
+- Même validation que ses autres actions : la carte montre les qualités retirées, le seuil avant → après et le nombre de titres concernés
+- Aucun fichier n'est supprimé ni re-téléchargé par ces actions. Les fichiers déjà présents restent : baisser un profil ne libère pas de place tout seul
+
+#### Changed
+- Une question (« que me conseilles-tu ? ») reçoit toujours un conseil ; une demande (« fais-le ») déclenche l'action
+
+### Agent IA : journal de ses actions
+
+#### Added
+- **Journal de l'agent** (Agent IA › lien « journal », adresse `/copilot/journal`) : chaque action de l'agent et de l'assistant, avec **quand**, **le résultat** et **pourquoi** (la demande qui l'a provoquée, « la série X ne se télécharge plus »)
+- **Bouton « Annuler »** sur les actions qui ont un contraire sûr, une seule fois, et l'annulation est elle-même notée au journal :
+  - film ou série ajouté par l'IA → **ne plus le suivre** (plus de recherche ni de téléchargement automatique). Rien n'est supprimé : le titre reste dans Radarr / Sonarr, où on peut le suivre à nouveau d'un clic
+  - file SABnzbd mise en pause ou reprise → retour à l'état d'avant
+  - un import, une liste noire ou une recherche lancée ne se défont pas proprement : pas de bouton pour eux
+- Pastille **« Agent IA »** dans le Journal d'activité (filtre, libellés des actions de l'IA)
+- API (administrateurs) : `GET /api/copilot/journal`, `POST /api/copilot/journal/{id}/undo`
+
+### Découpage des plus gros fichiers (aucun changement visible)
+
+#### Changed
+- **Appli TV, lecteur** : `PlayerSurface.kt` (1 140 lignes) est réparti par rôle, il garde l'orchestration (~590 lignes) :
+  - `StreamSwitcher` : flux et qualité (bascule 1080p, conversion, filets image / Dolby Vision, erreurs de lecture)
+  - `RoomSound` : son de la pièce et ampli (décodage auto)
+  - `PlayerHud` : affichages par-dessus l'image (barre de lecture et vignette, « Passer l'intro », épisode suivant, carte qualité)
+  - `PlaybackReports` : envois au serveur (position, scrobble) ; `PlayerSetup` : création du lecteur, plein écran
+  - Tout tenait dans une seule fonction : l'état passe dans deux classes, sur le modèle de `SubtitleTools` et `TrackChooser` (938 lignes sur 986 reprises telles quelles, le reste est du raccord)
+- **Écran de la tablette** (`/ecran`) : `page.tsx` (2 025 lignes) est découpé en petits fichiers dans `ecran/_lib` (échanges avec le serveur, luminosité, veille, décalage anti-marquage) et `ecran/_components` (appairage, séance, télécommande, repos, « Ce soir », panneaux, fiches). Déplacement pur, vérifié ligne à ligne
+- **Serveur** : `services/kodi.py` (1 978 lignes) et `services/copilot/tools.py` (1 551 lignes) deviennent des paquets par rôle :
+  - `kodi/` : découverte, JSON-RPC, lecture, maintenance, clients *arr, et l'add-on (sous-titres, médiathèque, médias, versions, file)
+  - `copilot/tools/` : accès aux services, arguments, outils de lecture (*arr, système, médiathèque), le registre restant dans `__init__.py`
+  - Déplacement pur : les imports existants (`from app.services import kodi`, `copilot.tools`) et les remplacements faits par les tests marchent comme avant ; les journaux gardent leur nom (`app.services.kodi`…)
+
+#### Notes
+- APK non construite dans l'environnement de la modification (SDK Android non téléchargeable) : compilation du lecteur découpé par la CI Android
+
+### Telegram : ne plus gêner un autre bot
+
+#### Fixed
+- Alertes Telegram coupées (Paramètres › Agent IA) : ArrMada arrête aussi de **lire** le bot. Sinon, un bot partagé avec un autre programme (Searcharr, Requestrr…) se faisait voler ses messages, et ce programme ne répondait plus aux recherches
+
+#### Added
+- `scripts/diag-bot-telegram.sh` : diagnostic d'un bot Telegram externe qui ne répond plus. Il vérifie que son conteneur tourne, relève ses erreurs (clé d'API, adresse, 409), regarde s'il partage le bot d'ArrMada (empreintes, aucun jeton affiché) et teste s'il joint Radarr / Sonarr
+- `scripts/separer-bot-telegram.sh` : donne à ArrMada son propre bot quand il partageait celui d'un autre programme. Il vérifie le nouveau jeton, met à jour le `.env` après une sauvegarde, recrée le conteneur et lève chez Telegram le filtre « que les clics » sur l'ancien bot. Aucun jeton n'est affiché
+- `scripts/test-telegram.sh` : test de bout en bout des alertes d'ArrMada (jeton, webhook, message, puis boutons sur une fausse alerte)
+
+### TV : la musique dans l'écran Téléchargements
+
+#### Added
+- **Appli TV, écran Téléchargements** : la file de Lidarr apparaît sous son propre titre « Musique », une ligne par album (« Radiohead – OK Computer »), avec sa pochette, sa progression et son état
+- OK sur un album bloqué → **Débloquer** : même diagnostic et même remède que pour un film (import des pistes reconnues sans en écraser aucune, ou autre version)
+- Films, séries et musique : un import « en attente » accompagné d'une raison (album reconnu à 74 %, épisode inconnu…) propose maintenant Débloquer. Il ne se ferait pas tout seul
+- Serveur : `GET /api/kodi/downloads/board` renvoie un champ `music`, à part de `queue` pour que l'add-on Kodi n'en soit pas perturbé
+
+### Alertes Telegram : débloquer depuis le téléphone
+
+#### Added
+- **Téléchargement bloqué → message Telegram** avec son diagnostic et deux boutons, **Débloquer** et **Ignorer** ([ADR-019](docs/adr/019-agent-ia.md)). Films, séries et musique. Seuls les blocages réparables qui durent depuis 10 minutes sont envoyés, une seule fois chacun
+- « Débloquer » applique le même remède que le bouton de la TV ; le message est remplacé par le résultat. En mode « agir tout de suite », ArrMada débloque sans attendre et t'envoie le résultat
+- Rien à ouvrir sur Internet : ArrMada va lire les clics chez Telegram. Seuls les clics de ta conversation (`TELEGRAM_CHAT_ID`) sont acceptés
+- Paramètres › Agent IA : interrupteur « Alertes Telegram des blocages »
+
+### Agent IA : la musique aussi
+
+#### Added
+- **Lidarr dans l'agent** : la file de téléchargement musique est lue avec celles de Radarr et Sonarr. Diagnostic, déblocage, import et changement de version marchent pour les albums ([ADR-019](docs/adr/019-agent-ia.md))
+- Diagnostic d'un album, fichier par fichier : « Radiohead – OK Computer, piste 2 », et la raison du refus de Lidarr (ex. « Album match is not close enough: 74% »)
+- Import d'un album bloqué : les pistes reconnues partent, sans jamais écraser une piste existante. Les pistes refusées ne partent que si tu le valides
+- « Changer de version » pour un album : release en liste noire, puis recherche d'une autre version de l'album
+
+### Agent IA : il diagnostique ET répare
+
+#### Changed
+- **Copilote et Assistant fusionnés en un seul Agent IA** ([ADR-019](docs/adr/019-agent-ia.md)), menu « Agent IA » (adresse `/copilot` inchangée, `/assistant` y renvoie). Il lit l'état réel de la stack comme avant, trouve la cause, puis **agit** et vérifie
+- Paramètres › **Agent IA** : confirmer chaque action (par défaut) ou laisser l'agent agir tout de suite
+
+#### Added
+- Outils qui agissent, chacun avec un aperçu calculé sur l'état réel :
+  - débloquer un téléchargement (même remède que le bouton de la TV : pack de saison, import en attente, release en échec) ;
+  - importer les fichiers d'un téléchargement terminé, fichier par fichier, y compris un fichier refusé si tu le valides (« remplace un fichier existant » est signalé) ;
+  - changer de version : release retirée de la file, mise en liste noire, nouvelle recherche ;
+  - commandes Radarr / Sonarr / Lidarr : relire la file, RSS, bilan de santé, chercher ce qui manque ou de meilleures versions ;
+  - SABnzbd : reprendre ou mettre en pause la file, forcer un élément, relancer un échec ;
+  - ajouter un film ou une série, suivre un artiste, compléter une saga, importer la musique en attente
+- Diagnostic d'un téléchargement : chaque fichier avec ce qu'il devient et les raisons de refus d'import
+- Dans la conversation, une **carte par action** : Valider / Annuler, puis son résultat (Fait, Échec, Annulé). L'agent attend ton clic (10 minutes au plus) et reçoit le vrai résultat
+- Chaque action exécutée est inscrite au journal d'activité (catégorie `ai`)
+- Jamais de suppression dans la médiathèque ni de changement de réglage
+
+### Assistant IA : il agit au lieu de refuser
+
+#### Fixed
+- **Assistant** : avec un petit modèle Ollama, l'assistant répondait souvent « je ne peux pas » sans rien proposer. La consigne lui dit maintenant clairement que son rôle est d'agir, avec des exemples ; seules les suppressions et les changements de réglages restent refusés
+- Les réponses mal formées du modèle sont comprises (`action` au lieu de `type`, `add_movie` au lieu de `request_movie`, paramètres imbriqués, action seule hors liste)
+- **Filet de sécurité** : si le modèle ne propose rien, les demandes au format évident sont comprises sans lui (« ajoute le film X », « ajoute X », « télécharge la série X », « complète la saga X », « suis l'artiste X », « débloque les téléchargements », « importe la musique », « cherche tout ce qui manque »). La réponse brute du modèle est écrite dans le journal du conteneur
+- **Copilote** : il reste en lecture seule, mais quand on lui demande une de ces actions, il renvoie vers la page Assistant avec la phrase à taper
+
+### Assistant IA qui agit, étape 1 : web app
+
+#### Added
+- **Assistant IA** ([ADR-018](docs/adr/018-assistant-ia-actions.md)) : page « Assistant » (menu Bibliothèque, raccourci `g` + `z`). On demande en clair (« ajoute Interstellar et complète la saga Harry Potter ») ; l'IA propose des actions, ArrMada retrouve lui-même la cible dans Radarr, Sonarr ou Lidarr et affiche une carte par action : **Valider** / **Annuler**
+- Actions possibles : ajouter un film, une série, suivre un artiste, compléter une saga, chercher les épisodes ou albums manquants (ou tout ce qui manque), débloquer les téléchargements en panne, importer la musique restée dans les téléchargements. **Aucune suppression**
+- **Paramètres › Assistant IA** : confirmer chaque action (par défaut) ou laisser l'assistant agir tout de suite
+- Chaque action exécutée est inscrite au journal d'activité
+- Serveur : `POST /api/ai/act`, `POST /api/ai/act/{id}/confirm|cancel`, `GET|PUT /api/ai/settings`
+- Tests : serveur, e2e
+
+### Lecture des vieux AVI sur la TV
+
+#### Fixed
+- **Films et séries en .avi (XviD + MP3)** gérés par Radarr / Sonarr : le serveur ne les propose plus en lecture directe, que le lecteur d'Android lit mal (« ERROR_CODE_IO_UNSPECIFIED : Source error »). Jellyfin les convertit à la volée, comme Kodi le faisait avec ffmpeg : son recalé, image XviD convertie en H.264
+- Appli TV : un .avi qui échoue en lecture directe (serveur pas encore à jour) bascule une fois sur la conversion par Jellyfin au lieu d'afficher l'erreur
+- Les .avi restent visibles dans l'écran Vidéos et les séries maison. Pour ces dossiers hors Jellyfin, la conversion reste à faire une fois avec `scripts/remux-avi-mkv.sh`
+
 ### Copilote : une IA qui lit ta stack avant de conseiller
 
 #### Added
