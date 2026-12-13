@@ -50,6 +50,10 @@ class FakeServarr:
         self.languages = _load(service, "language")
         self.custom_formats: list[dict[str, Any]] = []
         self.library: list[dict[str, Any]] = []
+        #: fichiers d'épisodes (Sonarr) : [{id, seriesId, languages, …}]
+        self.episode_files: list[dict[str, Any]] = []
+        #: option Radarr « Unmonitor Deleted Movies »
+        self.unmonitor_deleted = False
         #: releases rendues par la recherche interactive, par identifiant de film
         #: (un entier à la place de la liste : la recherche répond ce code d'erreur)
         self.releases: dict[int, list[dict[str, Any]] | int] = {}
@@ -154,6 +158,8 @@ class FakeServarr:
                     item["hasFile"] = False
                     item.pop("movieFile", None)
                     self.deleted_files.append(file_id)
+                    if self.unmonitor_deleted:  # option « Unmonitor Deleted Movies »
+                        item["monitored"] = False
                     if self.delete_mode == "lost":
                         raise httpx.ReadTimeout("", request=request)
                     return httpx.Response(200, json={})
@@ -165,7 +171,7 @@ class FakeServarr:
             return httpx.Response(200, json=body)
         if method == "POST" and path == "/command":
             self.commands.append(body)
-            return httpx.Response(201, json={**body, "id": self._id()})
+            return httpx.Response(201, json={**body, "id": self._id(), "status": "queued"})
 
         if method == "POST" and path == "/customformat":
             if any(cf["name"].lower() == body["name"].lower() for cf in self.custom_formats):
@@ -197,6 +203,24 @@ class FakeServarr:
             by_id = {d["id"]: d for d in body}
             self.definitions = [by_id.get(d["id"], d) for d in self.definitions]
             return httpx.Response(202, json=body)
+
+        # Fiche d'un film / d'une série (écriture), fichiers d'épisodes (version par titre)
+        m = re.fullmatch(r"/(movie|series)/(\d+)", path)
+        if m and method in ("GET", "PUT"):
+            item = next((i for i in self.library if i["id"] == int(m.group(2))), None)
+            if item is None:
+                return httpx.Response(404, json={"message": "NotFound"})
+            if method == "PUT":
+                if not any(p["id"] == body.get("qualityProfileId") for p in self.profiles):
+                    return httpx.Response(400, json=[{"errorMessage": "Profile does not exist"}])
+                item.clear()
+                item.update(body)
+            return httpx.Response(200 if method == "GET" else 202, json=copy.deepcopy(item))
+        if method == "GET" and path == "/episodefile":
+            series_id = int(request.url.params.get("seriesId", 0))
+            return httpx.Response(
+                200, json=[f for f in self.episode_files if f.get("seriesId") == series_id]
+            )
 
         if method == "PUT" and path in ("/movie/editor", "/series/editor"):
             ids = set(body.get("movieIds") or body.get("seriesIds") or [])

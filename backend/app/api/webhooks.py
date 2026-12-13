@@ -250,6 +250,18 @@ async def _handle_arr_webhook(
         except Exception as exc:  # jamais d'échec du webhook pour une notification
             logger.info("Sagas : notification impossible (%s)", exc)
 
+    # Titre ajouté hors d'ArrMada (Radarr seul, Jellyseerr, saga suivie…) :
+    # règle « genre → version » appliquée après coup, en tâche de fond pour
+    # répondre tout de suite à Radarr/Sonarr. Les titres ajoutés par ArrMada
+    # sont reconnus et laissés tels quels (déjà traités à l'ajout).
+    if event_type in ("MovieAdded", "SeriesAdd") and _obj.get("id") and _media_type:
+        from app.services import version_rules
+
+        try:
+            version_rules.schedule_on_added(_media_type, int(_obj["id"]))
+        except Exception as exc:  # jamais d'échec du webhook pour une règle
+            logger.info("Règle de version après ajout non lancée : %s", exc)
+
     # Demande lancée depuis la TV : priorité SABnzbd posée dans la seconde
     if event_type == "Grab" and service_type in ("radarr", "sonarr"):
         from app.services import tv_priority
