@@ -13,7 +13,7 @@ export interface LanguageOption {
 }
 
 export const LANGUAGE_OPTIONS: LanguageOption[] = [
-    { value: "vf", label: "VF", desc: "Piste française obligatoire. Idéal pour les enfants.", icon: Flag },
+    { value: "vf", label: "VF", desc: "Français obligatoire, MULTi (VF + VO) en priorité. Idéal pour les enfants.", icon: Flag },
     { value: "multi", label: "MULTi", desc: "VO et VF dans le même fichier : tu choisis à la lecture.", icon: Languages },
     { value: "vostfr", label: "VOSTFR", desc: "Version originale, sous-titres français.", icon: Captions },
     { value: "vo", label: "VO", desc: "Version originale, sans exigence de français.", icon: Globe },

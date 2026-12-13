@@ -75,7 +75,7 @@ test("fiche d'un film : choisir la VF France et chercher une meilleure release",
     await expect(dialog.getByText("profil « HD-1080p »")).toBeVisible();
     await expect(dialog.getByText("Anglais")).toBeVisible();
 
-    await dialog.getByRole("radio", { name: /^VF Piste française/ }).click();
+    await dialog.getByRole("radio", { name: /^VF Français obligatoire/ }).click();
     await dialog.getByRole("radio", { name: "France (VFF)" }).click();
     await expect(dialog.getByRole("radio", { name: "1080p" })).toBeChecked();
     // Film déjà téléchargé : trois issues possibles, « chercher » par défaut
@@ -98,7 +98,7 @@ test("fiche d'un film : remplacer le fichier demande un bouton explicite", async
     await expect(page.getByRole("heading", { name: "Version & qualité" })).toBeVisible();
     await page.getByRole("button", { name: "Choisir une version…" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("radio", { name: /^VF Piste française/ }).click();
+    await dialog.getByRole("radio", { name: /^VF Français obligatoire/ }).click();
     await dialog.getByRole("radio", { name: "4K" }).click();
     await dialog.getByRole("radio", { name: /Remplacer maintenant/ }).click();
     await dialog.getByRole("button", { name: "Supprimer et retélécharger" }).click();
@@ -138,7 +138,7 @@ test("médiathèque : même version pour une sélection", async ({ page }) => {
     await page.getByRole("toolbar").getByRole("button", { name: "Version" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Version de 2 films et 1 série")).toBeVisible();
-    await dialog.getByRole("radio", { name: /^VF Piste française/ }).click();
+    await dialog.getByRole("radio", { name: /^VF Français obligatoire/ }).click();
     await dialog.getByRole("button", { name: "Appliquer à 3 titres" }).click();
 
     await expect.poll(() => posted).toEqual([

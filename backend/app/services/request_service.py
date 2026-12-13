@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.request import MediaRequest
 from app.models.service import Service
+from app.services import version_rules
 from app.services.encryption import decrypt_api_key
 from app.services.radarr import RadarrClient
 from app.services.sonarr import SonarrClient
@@ -241,6 +242,11 @@ async def _send_to_arr(
                 "images": movie_data.get("images", []),
             }
 
+            # Règle « genre → version » (ex. animation → MULTi VFF) : le film
+            # part directement avec le bon profil, sauf profil choisi à la main
+            await version_rules.apply_to_add(
+                client, "movie", add_payload, movie_data, explicit=bool(req.quality_profile)
+            )
             added = await client.add_movie(add_payload)
             req.arr_id = added.get("id")
             req.status = "searching"
@@ -305,6 +311,9 @@ async def _send_to_arr(
                 "seasonFolder": True,
             }
 
+            await version_rules.apply_to_add(
+                client, "series", add_payload, series_data, explicit=bool(req.quality_profile)
+            )
             added = await client.add_series(add_payload)
             req.arr_id = added.get("id")
             req.status = "searching"

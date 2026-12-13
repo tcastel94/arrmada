@@ -25,6 +25,7 @@ import {
     Speaker,
     Users,
     Wand2,
+    Languages,
     type LucideIcon,
 } from "lucide-react";
 import { useModuleEnabled, type ModuleKey } from "@/hooks/use-modules";
@@ -67,6 +68,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         short: "Auto-config",
         icon: Wand2,
         description: "Lit les clés API de tes applis et les branche entre elles : Prowlarr, clients de téléchargement, Bazarr.",
+    },
+    {
+        href: "/settings/versions",
+        label: "Versions automatiques",
+        short: "Versions",
+        icon: Languages,
+        description: "Par genre : les films et séries pour enfants partent directement en VF (VFF), MULTi d'abord.",
     },
     {
         href: "/settings/equipement",

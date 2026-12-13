@@ -3,6 +3,8 @@
   GET  /api/media-version/{type}/{id}   version actuelle + état du fichier
   PUT  /api/media-version/{type}/{id}   change la version (+ recherche / remplacement)
   POST /api/media-version/bulk          même version pour une sélection
+  GET  /api/media-version/rules         règles « genre → version » (à l'ajout)
+  PUT  /api/media-version/rules         les remplace (admin)
 
 Toute la logique est dans ``app.services.media_version`` ; ce fichier ne fait
 que résoudre le service Radarr/Sonarr, traduire les erreurs en messages
@@ -20,6 +22,7 @@ from sqlalchemy import select
 
 from app.api.deps import get_current_user, require_admin
 from app.services import media_version as mv
+from app.services import version_rules
 from app.services.trash_guides import get_trash_cache
 from app.utils.cache import cache as app_cache
 from app.utils.logger import get_logger
@@ -37,17 +40,9 @@ Language = Literal["vf", "multi", "vostfr", "vo"]
 Quality = Literal["1080p", "2160p"]
 Dub = Literal["any", "france", "quebec"]
 
-LANGUAGE_LABELS = {"vf": "VF", "multi": "MULTi", "vostfr": "VOSTFR", "vo": "VO"}
-DUB_LABELS = {"france": "VFF", "quebec": "VFQ"}
-
-
-def version_label(version: dict[str, str]) -> str:
-    """« VF (VFF) · 1080p » : libellé court pour le journal d'activité."""
-    label = LANGUAGE_LABELS.get(version["language"], version["language"])
-    if version.get("dub") in DUB_LABELS:
-        label += f" ({DUB_LABELS[version['dub']]})"
-    quality = "4K" if version["quality"] == "2160p" else version["quality"]
-    return f"{label} · {quality}"
+LANGUAGE_LABELS = mv.LANGUAGE_LABELS
+DUB_LABELS = mv.DUB_SUFFIX
+version_label = mv.version_label
 
 
 class VersionPayload(BaseModel):
@@ -71,6 +66,28 @@ class BulkPayload(BaseModel):
     quality: Quality | None = None
     dub: Dub = "any"
     action: Literal["none", "search"] = "none"
+
+
+class RulePayload(BaseModel):
+    """Une règle : « titre qui a l'un de ces genres → cette version »."""
+
+    id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")
+    name: str = Field(min_length=1, max_length=60)
+    enabled: bool = True
+    media_types: list[MediaType] = Field(min_length=1, max_length=2)
+    genres: list[str] = Field(min_length=1, max_length=20)
+    exclude_genres: list[str] = Field(default_factory=list, max_length=20)
+    language: Language
+    dub: Dub = "any"
+    #: absent = chaque titre garde la qualité de son profil habituel
+    quality: Quality | None = None
+
+
+class RulesPayload(BaseModel):
+    enabled: bool = True
+    #: appliquer aussi aux titres ajoutés hors d'ArrMada (webhook *arr)
+    external: bool = True
+    rules: list[RulePayload] = Field(default_factory=list, max_length=version_rules.MAX_RULES)
 
 
 async def _arr_client(media_type: str, *, timeout: int = 30) -> Any:
@@ -126,6 +143,33 @@ def _fail(exc: Exception, what: str) -> HTTPException:
         return HTTPException(status_code=502, detail="Radarr / Sonarr est injoignable.")
     logger.error("%s : %s", what, exc, exc_info=True)
     return HTTPException(status_code=500, detail=f"{what} : {exc}")
+
+
+@router.get("/rules")
+async def get_rules():
+    """Règles en vigueur (règle par défaut tant que rien n'a été enregistré)."""
+    config = version_rules.load_config()
+    return {
+        **config.as_dict(),
+        "saved": version_rules.rules_path().exists(),
+        "default": version_rules.default_config().as_dict(),
+    }
+
+
+@router.put("/rules", dependencies=[Depends(require_admin)])
+async def put_rules(payload: RulesPayload):
+    """Remplace toutes les règles (l'ordre compte : la première qui correspond gagne)."""
+    try:
+        config = version_rules.parse_config(payload.model_dump())
+        version_rules.save_config(config)
+    except mv.VersionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        logger.error("Écriture des règles de version impossible : %s", exc)
+        raise HTTPException(
+            status_code=500, detail="Écriture du fichier de règles impossible."
+        ) from exc
+    return {**config.as_dict(), "saved": True, "default": version_rules.default_config().as_dict()}
 
 
 @router.get("/{type}/{id}")

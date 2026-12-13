@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from zeroconf import ServiceBrowser, Zeroconf
 
 from app.models.service import Service
+from app.services import version_rules
 from app.services.encryption import decrypt_api_key
 from app.utils.logger import get_logger
 
@@ -1516,6 +1517,7 @@ async def add_media_for_addon(
     tmdb_id = _int_or_none(data.get("tmdb_id"))
     tvdb_id = _int_or_none(data.get("tvdb_id"))
     profile_id = _int_or_none(data.get("quality_profile_id")) or 1
+    explicit_profile = _int_or_none(data.get("quality_profile_id")) is not None
     root_folder = data.get("root_folder_path")
     search_now = bool(data.get("search_now", False))
 
@@ -1558,6 +1560,10 @@ async def add_media_for_addon(
                 "addOptions": {"searchForMovie": search_now},
                 "images": movie.get("images", []),
             }
+            # Profil choisi sur la TV : respecté ; sinon règle « genre → version »
+            await version_rules.apply_to_add(
+                radarr, "movie", payload, movie, explicit=explicit_profile
+            )
             res = await radarr.add_movie(payload)
             arr_id = res.get("id")
             if search_now and arr_id:
@@ -1631,6 +1637,9 @@ async def add_media_for_addon(
                 "addOptions": {"searchForMissingEpisodes": search_now},
                 "images": series.get("images", []),
             }
+            await version_rules.apply_to_add(
+                sonarr, "series", payload, series, explicit=explicit_profile
+            )
             res = await sonarr.add_series(payload)
             arr_id = res.get("id")
             if search_now and arr_id:

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Versions automatiques : les films pour enfants partent directement en VF (VFF), MULTi d'abord
+
+#### Added
+- **Paramètres › Versions automatiques** : des règles « genre → version » appliquées **au moment du téléchargement**. Le titre est ajouté à Radarr / Sonarr directement avec le bon profil, donc la toute première recherche vise déjà la bonne version (pas de VO téléchargée puis remplacée)
+- **Règle livrée d'office** : « Animation & famille ». Les genres Animation, Famille, Enfants et Jeunesse, sauf Anime, partent en **VF (VFF)** avec la qualité habituelle du titre. Le profil refuse toute release sans français, place les releases **MULTi (VF + VO)** devant la VF seule et le doublage France devant le québécois
+- S'applique aux demandes de la web app, aux sagas, à l'appli TV et à Kodi. Un profil choisi à la main (Kodi) passe toujours avant les règles
+- **Ajouts hors d'ArrMada** (Radarr seul, Jellyseerr, saga suivie) : via le webhook, le titre est basculé juste après l'ajout puis recherché à nouveau. Désactivable
+- Règles modifiables : genres, exclusions, films et/ou séries, version, qualité, ordre de priorité, interrupteur général. Routes `GET` / `PUT /api/media-version/rules`
+
+#### Changed
+- La description du choix « VF » dans le sélecteur de version dit maintenant ce qu'elle fait : « Français obligatoire, MULTi (VF + VO) en priorité »
+
+#### Notes
+- Les règles ne changent rien aux titres déjà présents (pour eux : Médiathèque › Sélectionner › Version). Une règle qui ne peut pas s'appliquer (TRaSH absent, Radarr injoignable) ne bloque jamais l'ajout. Règles stockées dans `DATA_DIR/version_rules.json`. Voir [ADR-019](docs/adr/019-versions-automatiques.md)
+
 ### Version audio et qualité, film par film
 
 #### Added

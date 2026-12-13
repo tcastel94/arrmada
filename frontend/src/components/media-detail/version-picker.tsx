@@ -60,12 +60,17 @@ export function VersionPicker({
     onChange,
     choices,
     allowKeepQuality = false,
+    keepQualityLabel = "Inchangée",
+    keepQualityTitle = "Chaque titre garde sa qualité actuelle",
 }: {
     value: PickerValue;
     onChange: (v: PickerValue) => void;
     choices?: VersionChoice[];
     /** Propose « Inchangée » pour la qualité (action groupée). */
     allowKeepQuality?: boolean;
+    /** Libellé et infobulle de ce choix (« Habituelle » pour une règle automatique). */
+    keepQualityLabel?: string;
+    keepQualityTitle?: string;
 }) {
     const has = (language: VersionLanguage, quality?: VersionQuality | null, dub: VersionDub = "any") =>
         !choices || choices.some((c) => c.language === language && c.dub === dub && (!quality || c.quality === quality));
@@ -152,7 +157,7 @@ export function VersionPicker({
                         value={value.quality ?? "keep"}
                         onChange={(q) => onChange({ ...value, quality: q === "keep" ? null : q })}
                         options={[
-                            ...(allowKeepQuality ? [{ value: "keep" as const, label: "Inchangée", title: "Chaque titre garde sa qualité actuelle" }] : []),
+                            ...(allowKeepQuality ? [{ value: "keep" as const, label: keepQualityLabel, title: keepQualityTitle }] : []),
                             ...QUALITY_OPTIONS.map((o) => ({
                                 value: o.value,
                                 label: o.label,

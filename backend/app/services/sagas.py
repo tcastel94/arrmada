@@ -51,7 +51,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.saga_order import SagaOrder
 from app.models.service import Service
 from app.models.watch_state import WatchState
-from app.services import watch_sync
+from app.services import version_rules, watch_sync
 from app.services.encryption import decrypt_api_key
 from app.services.radarr import RadarrClient
 from app.utils.logger import get_logger
@@ -398,6 +398,8 @@ async def complete(
             "minimumAvailability": collection.get("minimumAvailability") or "released",
             "addOptions": {"searchForMovie": True},
         }
+        # Règle « genre → version » (ex. saga d'animation → MULTi VFF)
+        await version_rules.apply_to_add(client, "movie", payload, film)
         await client.add_movie(payload)
         added.append(str(film.get("title") or ""))
     logger.info("Saga « %s » : %d film(s) ajouté(s)", collection.get("title"), len(added))

@@ -71,6 +71,7 @@ DUB_SCORES: dict[str, dict[str, int]] = {
     "quebec": {"VFQ": 200, "VOQ": 200, "VQ": 200, "VF2": 200, "VFF": -200},
 }
 DUB_SUFFIX = {"france": "VFF", "quebec": "VFQ"}
+LANGUAGE_LABELS = {"vf": "VF", "multi": "MULTi", "vostfr": "VOSTFR", "vo": "VO"}
 
 # Groupes TRaSH liés au matériel (écran / son). Ils dépendent des réponses de
 # l'assistant, qu'on n'a pas ici : on les reprend du profil déjà en place.
@@ -125,6 +126,15 @@ class Version:
 
     def as_dict(self) -> dict[str, str]:
         return {"language": self.language, "quality": self.quality, "dub": self.dub}
+
+
+def version_label(version: dict[str, str]) -> str:
+    """« VF (VFF) · 1080p » : libellé court pour le journal d'activité."""
+    label = LANGUAGE_LABELS.get(version["language"], version["language"])
+    if version.get("dub") in DUB_SUFFIX:
+        label += f" ({DUB_SUFFIX[version['dub']]})"
+    quality = "4K" if version["quality"] == "2160p" else version["quality"]
+    return f"{label} · {quality}"
 
 
 def service_of(media_type: str) -> str:

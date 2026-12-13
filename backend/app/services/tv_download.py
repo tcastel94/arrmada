@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.tv_request import TvRequest
-from app.services import tv_priority
+from app.services import tv_priority, version_rules
 from app.services.radarr import RadarrClient
 from app.services.sonarr import SonarrClient
 from app.utils.logger import get_logger
@@ -455,6 +455,10 @@ async def _ensure_movie(radarr: RadarrClient, data: dict[str, Any]) -> dict[str,
         "addOptions": {"searchForMovie": False},
         "images": movie.get("images", []),
     }
+    # Règle « genre → version » (ex. animation → MULTi VFF), sauf profil imposé
+    await version_rules.apply_to_add(
+        radarr, "movie", payload, movie, explicit=bool(_int(data.get("quality_profile_id")))
+    )
     res = await radarr.add_movie(payload)
     return {"status": "ok", "arr_id": res.get("id"), "title": payload["title"], "added": True}
 
@@ -504,6 +508,9 @@ async def _ensure_series(
         "addOptions": {"monitor": "all" if whole else "none", "searchForMissingEpisodes": False},
         "images": series.get("images", []),
     }
+    await version_rules.apply_to_add(
+        sonarr, "series", payload, series, explicit=bool(_int(data.get("quality_profile_id")))
+    )
     res = await sonarr.add_series(payload)
     return {"status": "ok", "arr_id": res.get("id"), "title": payload["title"], "added": True}
 

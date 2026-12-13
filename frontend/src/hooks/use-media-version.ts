@@ -141,3 +141,62 @@ export function useSetMediaVersionBulk() {
         },
     });
 }
+
+// ── Versions automatiques : « genre → version », appliquées à l'ajout ──────
+//
+//   GET /api/media-version/rules  → règles en vigueur (+ règle par défaut)
+//   PUT /api/media-version/rules  → les remplace toutes (l'ordre compte)
+//
+// Quand un titre part au téléchargement (demande web, saga, appli TV), le
+// serveur regarde ses genres : si une règle correspond, le titre est ajouté
+// directement avec le profil de cette version. Voir services/version_rules.py.
+
+export interface VersionRule {
+    /** Identifiant stable : minuscules, chiffres, tirets. */
+    id: string;
+    name: string;
+    enabled: boolean;
+    media_types: ("movie" | "series")[];
+    /** Genres tels que Radarr/Sonarr les écrivent (anglais) : « Animation », « Family »… */
+    genres: string[];
+    /** Un seul de ces genres suffit à écarter le titre (ex. « Anime »). */
+    exclude_genres: string[];
+    language: VersionLanguage;
+    dub: VersionDub;
+    /** null = chaque titre garde la qualité de son profil habituel. */
+    quality: VersionQuality | null;
+}
+
+export interface VersionRulesConfig {
+    /** Interrupteur général. */
+    enabled: boolean;
+    /** Appliquer aussi aux titres ajoutés hors d'ArrMada (Radarr seul, Jellyseerr…). */
+    external: boolean;
+    rules: VersionRule[];
+}
+
+export interface VersionRulesState extends VersionRulesConfig {
+    /** false = rien d'enregistré : la règle par défaut s'applique. */
+    saved: boolean;
+    default: VersionRulesConfig;
+}
+
+export function useVersionRules() {
+    return useQuery<VersionRulesState>({
+        queryKey: ["media-version", "rules"],
+        queryFn: () => apiFetch<VersionRulesState>("/api/media-version/rules"),
+        staleTime: 60_000,
+    });
+}
+
+export function useSaveVersionRules() {
+    const qc = useQueryClient();
+    return useMutation<VersionRulesState, Error, VersionRulesConfig>({
+        mutationFn: (config) =>
+            apiFetch<VersionRulesState>("/api/media-version/rules", {
+                method: "PUT",
+                body: JSON.stringify(config),
+            }),
+        onSuccess: (data) => qc.setQueryData(["media-version", "rules"], data),
+    });
+}
