@@ -131,6 +131,7 @@ async def create_request(
     poster_url: str | None = None,
     quality_profile: str | None = None,
     tvdb_id: int | None = None,
+    version: dict[str, Any] | None = None,
 ) -> MediaRequest:
     """Create a new media request and attempt to add it to the target service.
 
@@ -140,6 +141,11 @@ async def create_request(
     indexé sur TVDB, et la synchro ``sync_active_requests`` s'appuie dessus) :
     on conserve cette convention et on garde l'ID TMDB à part pour la
     résolution TMDB → TVDB.
+
+    ``version`` : version choisie à l'ajout (``{"language", "dub",
+    "quality"}``), prioritaire sur les règles automatiques. Ce qui a été
+    appliqué (choix, règle, ou rien) est rangé dans ``req.version_result``
+    (attribut Python non stocké en base), renvoyé à l'interface.
     """
     target = "radarr" if media_type == "movie" else "sonarr"
     is_movie = media_type == "movie"
@@ -159,7 +165,7 @@ async def create_request(
 
     # Try to auto-add to the target *arr service
     try:
-        await _send_to_arr(db, req, series_tmdb_id=None if is_movie else tmdb_id)
+        await _send_to_arr(db, req, series_tmdb_id=None if is_movie else tmdb_id, version=version)
     except Exception as exc:
         logger.error("Failed to auto-add request %s: %s", title, exc)
         req.status = "failed"
@@ -174,8 +180,37 @@ async def create_request(
     return req
 
 
+async def _apply_version(
+    client: Any,
+    media_type: str,
+    payload: dict[str, Any],
+    item: dict[str, Any],
+    req: MediaRequest,
+    version: dict[str, Any] | None,
+) -> None:
+    """Profil de la version voulue, posé dans ``payload`` juste avant l'ajout.
+
+    Priorité : version choisie à l'ajout > profil nommé dans la demande >
+    règle automatique « genre → version ». Le profil réellement retenu est
+    gardé dans ``req.quality_profile`` : relancer la demande depuis le suivi
+    redonne la même version.
+    """
+    if version:
+        result = await version_rules.apply_choice(client, media_type, payload, item, version)
+    else:
+        result = await version_rules.apply_to_add(
+            client, media_type, payload, item, explicit=bool(req.quality_profile)
+        )
+    req.version_result = result  # type: ignore[attr-defined]
+    if result and result.get("profile"):
+        req.quality_profile = str(result["profile"])[:100]  # colonne String(100)
+
+
 async def _send_to_arr(
-    db: AsyncSession, req: MediaRequest, series_tmdb_id: int | None = None
+    db: AsyncSession,
+    req: MediaRequest,
+    series_tmdb_id: int | None = None,
+    version: dict[str, Any] | None = None,
 ) -> None:
     """Send the request to the appropriate *arr service.
 
@@ -244,9 +279,7 @@ async def _send_to_arr(
 
             # Règle « genre → version » (ex. animation → MULTi VFF) : le film
             # part directement avec le bon profil, sauf profil choisi à la main
-            await version_rules.apply_to_add(
-                client, "movie", add_payload, movie_data, explicit=bool(req.quality_profile)
-            )
+            await _apply_version(client, "movie", add_payload, movie_data, req, version)
             added = await client.add_movie(add_payload)
             req.arr_id = added.get("id")
             req.status = "searching"
@@ -311,9 +344,7 @@ async def _send_to_arr(
                 "seasonFolder": True,
             }
 
-            await version_rules.apply_to_add(
-                client, "series", add_payload, series_data, explicit=bool(req.quality_profile)
-            )
+            await _apply_version(client, "series", add_payload, series_data, req, version)
             added = await client.add_series(add_payload)
             req.arr_id = added.get("id")
             req.status = "searching"

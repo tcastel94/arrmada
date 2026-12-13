@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Choisir la version au moment d'ajouter un film ou une série
+
+#### Added
+- **« Version… » dans l'aperçu d'un titre à ajouter** (recherche, recommandations) : une fenêtre « Ajouter « titre » » propose **Automatique** (les règles décident, sinon le profil habituel) ou **Choisir la version** (langue, doublage, qualité, avec « Habituelle » pour garder la qualité par défaut). Radarr / Sonarr reçoivent le titre directement avec le bon profil : la première recherche vise déjà cette version
+- **Ajout manuel** : même choix dans un bloc « Version »
+- Le message de confirmation dit la version retenue (« En VF (VFF) · 4K. », ou « (règle « Animation & famille ») »), ou prévient si elle n'a pas pu être appliquée
+- API : `POST /api/requests` accepte `version: {language, dub, quality}` et renvoie `version` et `version_warning`
+
+#### Notes
+- Le bouton « + » rapide reste en un clic et suit les règles automatiques. Un choix fait à la main passe avant les règles et est gardé dans la demande : un « Relancer » depuis le suivi redonne la même version. Si la version n'existe pas dans les données TRaSH ou si Radarr ne répond pas, le titre est quand même ajouté avec le profil habituel et un avertissement s'affiche
+
 ### Versions automatiques : les films pour enfants partent directement en VF (VFF), MULTi d'abord
 
 #### Added
