@@ -8,6 +8,7 @@
  */
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-client";
+import type { MediaVersion, VersionDub, VersionLanguage, VersionQuality } from "@/hooks/use-media-version";
 
 /** Cycle de vie d'une demande côté backend. */
 export type RequestStatus = "requested" | "searching" | "downloading" | "available" | "failed";
@@ -50,6 +51,27 @@ export interface CreateRequestPayload {
     year?: number | null;
     poster_url?: string | null;
     quality_profile?: string | null;
+    /**
+     * Version voulue, choisie au moment de l'ajout. Prime sur les règles
+     * automatiques ; absente = les règles décident (Paramètres › Versions automatiques).
+     */
+    version?: AddVersion | null;
+}
+
+/** Version choisie à l'ajout ; `quality: null` = la qualité habituelle du titre. */
+export interface AddVersion {
+    language: VersionLanguage;
+    dub: VersionDub;
+    quality: VersionQuality | null;
+}
+
+/** Version réellement retenue à l'ajout (choisie, ou imposée par une règle). */
+export interface AppliedVersion extends MediaVersion {
+    /** « VF (VFF) · 1080p » */
+    label: string;
+    profile: string | null;
+    /** Nom de la règle automatique ; null = choisie à la main. */
+    rule: string | null;
 }
 
 /** Réponse du POST : `status === "failed"` = le service n'a pas pu ajouter le titre. */
@@ -60,6 +82,10 @@ export interface CreateRequestResponse {
     status: RequestStatus | string;
     target_service: string;
     arr_id: number | null;
+    /** null = profil habituel (pas de règle, ou titre déjà présent). */
+    version?: AppliedVersion | null;
+    /** La version choisie n'a pas pu s'appliquer : ajouté avec le profil habituel. */
+    version_warning?: string | null;
 }
 
 export function useRequests() {

@@ -76,3 +76,21 @@ ne peut pas regarder. « MULTi.VO » accepterait une VOSTFR. La variante VFF
   résultat sauf si un profil avait été choisi à la main juste avant.
 - Pas de règle sur la certification (« Tous publics ») : Radarr ne la remplit
   pas toujours et sa valeur dépend du pays. Les genres sont plus fiables.
+
+## Complément : choisir la version au moment de l'ajout
+
+Les règles couvrent les cas récurrents ; pour un titre isolé, l'utilisateur
+peut choisir la version **avant** l'ajout (aperçu « Version… », ajout manuel).
+Le choix passe par le même chemin que les règles : une règle synthétique
+« choix à l'ajout » (tous genres) est résolue en profil TRaSH, puis posée sur
+le `qualityProfileId` du POST /movie ou /series.
+
+- **Priorité** : choix à la main > profil explicite > règles > profil habituel.
+- **Mémoire** : le nom du profil appliqué est écrit dans `quality_profile` de
+  la demande, donc une relance garde la version ; le titre est aussi inscrit
+  dans le registre « décidé récemment » pour que le webhook MovieAdded ne
+  le rebascule pas selon les règles.
+- **Jamais bloquant** : version absente des données TRaSH ou Radarr
+  injoignable → ajout avec le profil habituel et `version_warning` renvoyé.
+- Le « + » rapide reste sans question : ajouter doit rester un clic.
+

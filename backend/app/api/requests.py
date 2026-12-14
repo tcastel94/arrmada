@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -10,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_db
 from app.models.service import Service
 from app.services.encryption import decrypt_api_key
+from app.services.media_version import version_label
 from app.services.radarr import RadarrClient
 from app.services.request_service import create_request, delete_request, list_requests
 from app.services.sonarr import SonarrClient
@@ -24,6 +27,15 @@ router = APIRouter(
 )
 
 
+class AddVersion(BaseModel):
+    """Version voulue, choisie au moment de l'ajout (prime sur les règles automatiques)."""
+
+    language: Literal["vf", "multi", "vostfr", "vo"]
+    dub: Literal["any", "france", "quebec"] = "any"
+    #: absent = la qualité habituelle du titre
+    quality: Literal["1080p", "2160p"] | None = None
+
+
 class RequestCreate(BaseModel):
     title: str
     type: str  # movie or series
@@ -35,6 +47,8 @@ class RequestCreate(BaseModel):
     # ID TMDB : avant, l'ID TMDB d'une série « tendance » était pris pour un
     # ID TVDB et Sonarr ajoutait une autre série.
     tvdb_id: int | None = None
+    #: absent = règles automatiques (Paramètres › Versions automatiques)
+    version: AddVersion | None = None
 
 
 async def _bg_sync_requests() -> None:
@@ -183,7 +197,9 @@ async def submit_request(payload: RequestCreate, db: AsyncSession = Depends(get_
         poster_url=payload.poster_url,
         quality_profile=payload.quality_profile,
         tvdb_id=payload.tvdb_id,
+        version=payload.version.model_dump() if payload.version else None,
     )
+    applied = getattr(req, "version_result", None) or {}
     return {
         "id": req.id,
         "title": req.title,
@@ -191,6 +207,19 @@ async def submit_request(payload: RequestCreate, db: AsyncSession = Depends(get_
         "status": req.status,
         "target_service": req.target_service,
         "arr_id": req.arr_id,
+        # Version retenue à l'ajout (choisie ou règle), pour la notification ;
+        # null = profil habituel (aucune règle, ou titre déjà présent).
+        "version": (
+            {
+                **applied["version"],
+                "label": version_label(applied["version"]),
+                "profile": applied.get("profile"),
+                "rule": applied.get("rule"),
+            }
+            if applied.get("version")
+            else None
+        ),
+        "version_warning": applied.get("warning"),
     }
 
 

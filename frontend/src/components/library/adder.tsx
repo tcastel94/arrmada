@@ -12,10 +12,19 @@
  *  - tmdb_id = TOUJOURS un vrai ID TMDB (films, séries TMDB) ;
  *  - tvdb_id = ID TVDB (séries trouvées via Sonarr).
  * Le backend résout TMDB → TVDB pour les séries qui n'ont qu'un ID TMDB.
+ *
+ * Version (VF, VFF, MULTi…) : le « + » rapide laisse les règles automatiques
+ * décider ; `chooseVersion(item)` ouvre la fenêtre « Ajouter en… » (gérée ici,
+ * une seule pour toute la page) où l'on choisit la version de CE titre.
+ * La notification dit ensuite quelle version a été retenue.
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { useCreateRequest } from "@/hooks/use-requests";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AddVersionFields } from "@/components/library/add-version-fields";
+import { useCreateRequest, type AddVersion, type CreateRequestResponse } from "@/hooks/use-requests";
 import type { LookupItem } from "@/hooks/use-search";
 import type { TMDBDetail, TMDBItem } from "@/hooks/use-recommendations";
 
@@ -119,9 +128,22 @@ export function externalLink(it: Pick<AddableItem, "type" | "tmdb_id" | "tvdb_id
 }
 
 interface AdderApi {
-    /** Ajoute le titre ; renvoie true si Radarr/Sonarr l'a accepté. */
-    add: (item: AddableItem) => Promise<boolean>;
+    /**
+     * Ajoute le titre ; renvoie true si Radarr/Sonarr l'a accepté.
+     * `version` absente ou null = les règles automatiques décident.
+     */
+    add: (item: AddableItem, version?: AddVersion | null) => Promise<boolean>;
+    /** Ouvre la fenêtre « Ajouter en… » (choix de la version) pour ce titre. */
+    chooseVersion: (item: AddableItem) => void;
     stateOf: (key: string) => AddState;
+}
+
+/** Texte de la notification : version retenue, ou pourquoi le choix n'a pas pris. */
+function versionNote(res: CreateRequestResponse | undefined): string | null {
+    if (res?.version_warning) return res.version_warning;
+    const v = res?.version;
+    if (!v) return null;
+    return v.rule ? `En ${v.label} (règle « ${v.rule} »).` : `En ${v.label}.`;
 }
 
 const AdderContext = createContext<AdderApi | null>(null);
@@ -133,7 +155,7 @@ export function AdderProvider({ children, onShowTracking }: { children: ReactNod
     const inFlight = useRef(new Set<string>());
 
     const add = useCallback(
-        async (item: AddableItem) => {
+        async (item: AddableItem, version?: AddVersion | null) => {
             const setState = (key: string, state: AddState) => setStates((prev) => ({ ...prev, [key]: state }));
             if (inFlight.current.has(item.key)) return false;
             inFlight.current.add(item.key);
@@ -148,7 +170,9 @@ export function AdderProvider({ children, onShowTracking }: { children: ReactNod
                     tvdb_id: item.tvdb_id,
                     year: item.year,
                     poster_url: item.poster_url,
+                    version: version ?? null,
                 });
+                const note = versionNote(res);
                 // Le backend renvoie 201 même quand l'ajout a échoué côté *arr :
                 // avant, l'interface annonçait « ajouté » dans tous les cas.
                 if (res?.status === "failed") {
@@ -162,9 +186,12 @@ export function AdderProvider({ children, onShowTracking }: { children: ReactNod
                 setState(item.key, "added");
                 if (res?.status === "available") {
                     toast.success(`« ${item.title} » est déjà dans ta bibliothèque`, { action: trackingAction });
+                } else if (res?.version_warning) {
+                    // Ajouté quand même, mais pas dans la version demandée : on le dit franchement
+                    toast.warning(`« ${item.title} » ajouté à ${service}`, { description: note, action: trackingAction });
                 } else {
                     toast.success(`« ${item.title} » ajouté à ${service}`, {
-                        description: "Recherche lancée sur tes indexers.",
+                        description: note ? `${note} Recherche lancée sur tes indexers.` : "Recherche lancée sur tes indexers.",
                         action: trackingAction,
                     });
                 }
@@ -182,10 +209,51 @@ export function AdderProvider({ children, onShowTracking }: { children: ReactNod
         [mutateAsync, onShowTracking],
     );
 
-    const stateOf = useCallback((key: string): AddState => states[key] ?? "idle", [states]);
-    const value = useMemo(() => ({ add, stateOf }), [add, stateOf]);
+    // Fenêtre « Ajouter en… » : un titre à la fois, pour toute la page
+    const [choosing, setChoosing] = useState<AddableItem | null>(null);
+    const [chosen, setChosen] = useState<AddVersion | null>(null);
+    const [submitting, setSubmitting] = useState(false);
+    const chooseVersion = useCallback((item: AddableItem) => {
+        setChosen(null);
+        setChoosing(item);
+    }, []);
+    const confirmChoice = async () => {
+        if (!choosing) return;
+        setSubmitting(true);
+        const ok = await add(choosing, chosen);
+        setSubmitting(false);
+        if (ok) setChoosing(null);
+    };
 
-    return <AdderContext.Provider value={value}>{children}</AdderContext.Provider>;
+    const stateOf = useCallback((key: string): AddState => states[key] ?? "idle", [states]);
+    const value = useMemo(() => ({ add, chooseVersion, stateOf }), [add, chooseVersion, stateOf]);
+
+    return (
+        <AdderContext.Provider value={value}>
+            {children}
+            <Dialog open={choosing !== null} onOpenChange={(o) => !o && !submitting && setChoosing(null)}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+                    <DialogHeader>
+                        <DialogTitle>Ajouter « {choosing?.title} »</DialogTitle>
+                        <DialogDescription>
+                            Dans quelle version le télécharger ? La première recherche de {choosing?.type === "series" ? "Sonarr" : "Radarr"} la visera
+                            directement.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <AddVersionFields value={chosen} onChange={setChosen} />
+                    <DialogFooter>
+                        <Button type="button" variant="ghost" onClick={() => setChoosing(null)} disabled={submitting}>
+                            Annuler
+                        </Button>
+                        <Button type="button" onClick={confirmChoice} disabled={submitting} className="min-w-[8rem]">
+                            {submitting ? <Loader2 className="animate-spin" /> : <Plus />}
+                            Ajouter
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </AdderContext.Provider>
+    );
 }
 
 export function useAdder(): AdderApi {
