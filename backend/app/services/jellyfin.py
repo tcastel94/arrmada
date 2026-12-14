@@ -194,7 +194,14 @@ async def find_movie_item(db: AsyncSession, tmdb_id: int) -> dict[str, Any] | No
 
 
 def stream_url(
-    base: str, key: str, item_id: str, *, max_width: int = 1920, bitrate: int = 8_000_000
+    base: str,
+    key: str,
+    item_id: str,
+    *,
+    max_width: int = 1920,
+    bitrate: int = 8_000_000,
+    audio_index: int | None = None,
+    subtitle_index: int | None = None,
 ) -> str:
     """Build a progressive MP4 URL Jellyfin transcodes to Chromecast-friendly H.264/AAC.
 
@@ -205,6 +212,14 @@ def stream_url(
     immediately with ``idle_reason=ERROR`` (playback never starts). A progressive
     ``video/mp4`` stream is a plain single media file that needs no CORS, so the
     receiver plays it reliably.
+
+    Pistes : sans `audio_index`, Jellyfin prend la PREMIÈRE piste audio du
+    fichier (la VF d'une release MULTi) et sans `subtitle_index` aucun
+    sous-titre. `audio_index` / `subtitle_index` : index Jellyfin
+    (MediaStreams) de la piste choisie par la règle VO + sous-titres FR
+    (tv_playback.vlc_source). Le sous-titre est incrusté dans l'image
+    (`SubtitleMethod=Encode`) : le flux est déjà réencodé en H.264, et le
+    récepteur par défaut du Chromecast n'affiche pas un .srt à part.
     """
     params = {
         KEY_PARAM: key,
@@ -222,6 +237,11 @@ def stream_url(
         "deviceId": "arrmada-cast",
         "PlaySessionId": f"arrmada-{item_id}",
     }
+    if audio_index is not None:
+        params["AudioStreamIndex"] = audio_index
+    if subtitle_index is not None:
+        params["SubtitleStreamIndex"] = subtitle_index
+        params["SubtitleMethod"] = "Encode"
     return f"{base}/Videos/{item_id}/stream.mp4?{urlencode(params)}"
 
 

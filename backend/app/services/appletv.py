@@ -161,8 +161,29 @@ def pick_subtitle(
     return full[0] if full else None
 
 
+def original_track(
+    audios: list[dict[str, Any]], original_language: str = ""
+) -> dict[str, Any] | None:
+    """Piste audio en VO.
+
+    D'abord par la langue originale du TITRE (Radarr / Sonarr, voir
+    services/title_language.py) : la piste de cette langue, celle par défaut
+    s'il y en a plusieurs. À défaut, le drapeau `IsOriginal` de Jellyfin
+    (`original`), rarement posé : Jellyfin 10.10 ne l'a pas, les suivants ne
+    le recopient que s'il est marqué dans le fichier.
+    """
+    if original_language:
+        same = [a for a in audios if a.get("language") == original_language]
+        if same:
+            return next((a for a in same if a.get("default")), same[0])
+    return next((a for a in audios if a.get("original")), None)
+
+
 def plan_tracks(
-    audios: list[dict[str, Any]], subtitles: list[dict[str, str]], house_language: str
+    audios: list[dict[str, Any]],
+    subtitles: list[dict[str, str]],
+    house_language: str,
+    original_language: str = "",
 ) -> dict[str, Any]:
     """Piste audio et sous-titre lus d'office, même règle que l'appli Android :
 
@@ -172,12 +193,14 @@ def plan_tracks(
          de sous-titres) → cette piste + sous-titres « forcés » s'il y en a ;
       3. sinon → la VO (à défaut la piste par défaut) + sous-titres si possible.
 
-    `audios` : [{index, language, default, original}] dans l'ordre du fichier
-    (`original` : la VO d'après Jellyfin). Rend {audio, subtitle, remux} ;
-    `remux` vrai : la piste choisie n'est pas celle que VLC lirait de
-    lui-même, il faut le flux à une seule piste (`hls_path`).
+    `audios` : [{index, language, default, original}] dans l'ordre du fichier,
+    `language` en code à deux lettres (« en »). `original_language` : langue
+    originale du titre (« en », « » si inconnue), qui désigne la VO (voir
+    `original_track`). Rend {audio, subtitle, remux} ; `remux` vrai : la piste
+    choisie n'est pas celle que VLC lirait de lui-même, il faut le flux à une
+    seule piste (`hls_path`).
     """
-    original = next((a for a in audios if a.get("original")), None)
+    original = original_track(audios, original_language)
     ours = next((a for a in audios if a.get("language") == house_language), None)
     played = next((a for a in audios if a.get("default")), audios[0] if audios else None)
     full = pick_subtitle(subtitles, "", house_language)

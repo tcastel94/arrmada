@@ -425,19 +425,22 @@ def duration_seconds(item: dict[str, Any]) -> int:
         return 0
 
 
-async def vlc_source(db: AsyncSession, item_id: str) -> dict[str, Any]:
-    """Ce qu'il faut pour faire lire un titre par VLC (Apple TV) :
-    {suffix, audio_index, subtitle}.
+async def vlc_source(db: AsyncSession, item_id: str, original_language: str = "") -> dict[str, Any]:
+    """Pistes à lire d'office pour un cast (Apple TV par VLC, Chromecast) :
+    {suffix, audio_index, chosen_audio, subtitle}.
 
+    `original_language` : langue originale du titre (« en », voir
+    services/title_language.py) ; c'est elle qui désigne la VO.
     `suffix` : extension du fichier d'origine (« .mkv » si Jellyfin ne la
     donne pas). `audio_index` : None = le fichier d'origine convient (VLC
     lira de lui-même la bonne piste) ; un index = il faut le flux remuxé avec
-    cette seule piste audio. `subtitle` : le sous-titre à joindre au lien
-    ({index, ext}), ou None. VLC ne reçoit que la vidéo : il ne voit jamais
-    le .srt de Bazarr rangé à côté, et un flux remuxé n'a plus les pistes
-    de sous-titres du MKV.
+    cette seule piste audio. `chosen_audio` : index de la piste choisie, même
+    quand c'est celle par défaut (Chromecast : Jellyfin la demande toujours).
+    `subtitle` : le sous-titre à joindre ({index, ext}), ou None. VLC ne
+    reçoit que la vidéo : il ne voit jamais le .srt de Bazarr rangé à côté,
+    et un flux remuxé n'a plus les pistes de sous-titres du MKV.
     """
-    from app.services import appletv, subtitle_jobs
+    from app.services import appletv, subtitle_jobs, title_language
 
     cfg = await jellyfin.get_config(db)
     try:
@@ -451,7 +454,8 @@ async def vlc_source(db: AsyncSession, item_id: str) -> dict[str, Any]:
     audios = [
         {
             "index": stream["Index"],
-            "language": subtitle_jobs.code2(stream.get("Language")),
+            # « kor », « pol »… ramenés à deux lettres, comme la langue du titre
+            "language": title_language.normalize(stream.get("Language")),
             "default": bool(stream.get("IsDefault")),
             "original": bool(stream.get("IsOriginal")),
         }
@@ -464,6 +468,7 @@ async def vlc_source(db: AsyncSession, item_id: str) -> dict[str, Any]:
         audios,
         external_subtitles(item_id, details) + embedded_subtitles(item_id, details),
         subtitle_jobs.code2(settings.SUBTITLE_LANGUAGE),
+        original_language,
     )
     subtitle = None
     if plan["subtitle"]:
@@ -472,6 +477,7 @@ async def vlc_source(db: AsyncSession, item_id: str) -> dict[str, Any]:
     return {
         "suffix": suffix.lower() or ".mkv",
         "audio_index": plan["audio"]["index"] if plan["remux"] else None,
+        "chosen_audio": plan["audio"]["index"] if plan["audio"] else None,
         "subtitle": subtitle,
     }
 
