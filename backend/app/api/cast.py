@@ -10,11 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_db
 from app.api.devices import web_base_url
 from app.models.service import Service
-from app.services import appletv, tv_playback
+from app.services import appletv, title_language, tv_playback
 from app.services import cast as cast_service
 from app.services import jellyfin as jellyfin_service
 from app.services.activity_log import log_event
 from app.services.encryption import encrypt_api_key
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 router = APIRouter(
     prefix="/api/cast",
@@ -118,7 +121,8 @@ async def send_to_apple_tv(
     téléphone. L'adresse du lien est celle du serveur vue du réseau local.
     """
     item_id, base = stream["item_id"], web_base_url(request)
-    source = await tv_playback.vlc_source(db, item_id)
+    language = await title_language.original_language(db, media["media_type"], media.get("id"))
+    source = await tv_playback.vlc_source(db, item_id, language)
     title, audio = stream.get("title") or media.get("title"), source["audio_index"]
     # Bonne piste audio déjà lue d'office : le fichier d'origine. Sinon le
     # flux remuxé qui ne porte qu'elle (image intacte).
@@ -133,8 +137,42 @@ async def send_to_apple_tv(
         if subtitle
         else None
     )
+    logger.info(
+        "Cast Apple TV %s : VO=%s, audio=%s, sous-titre=%s",
+        item_id, language or "?", source.get("chosen_audio"), subtitle and subtitle["index"],
+    )  # fmt: skip
     return await cast_service.play_on_apple_tv(
         db, device_id, f"{base}{path}", media, subtitle_url, item_id if audio is not None else None
+    )
+
+
+async def chromecast_stream_url(
+    db: AsyncSession, stream: dict[str, Any], media_type: str, external_id: Any
+) -> str:
+    """Adresse du flux Jellyfin pour un Chromecast, pistes choisies d'office.
+
+    Même règle que l'Apple TV et l'appli TV (VO + sous-titres FR complets,
+    sinon VF + forcés) : sans elle, Jellyfin prenait la première piste audio
+    (la VF d'une release MULTi) et aucun sous-titre. Jellyfin injoignable
+    pour lire les pistes : l'adresse d'origine, comme avant.
+    """
+    cfg = await jellyfin_service.get_config(db)
+    if not cfg:
+        return stream["url"]
+    item_id = stream["item_id"]
+    language = await title_language.original_language(db, media_type, external_id)
+    source = await tv_playback.vlc_source(db, item_id, language)
+    subtitle = source.get("subtitle")
+    logger.info(
+        "Cast Chromecast %s : VO=%s, audio=%s, sous-titre=%s",
+        item_id, language or "?", source.get("chosen_audio"), subtitle and subtitle["index"],
+    )  # fmt: skip
+    return jellyfin_service.stream_url(
+        cfg[0],
+        cfg[1],
+        item_id,
+        audio_index=source.get("chosen_audio"),
+        subtitle_index=subtitle["index"] if subtitle else None,
     )
 
 
@@ -206,10 +244,13 @@ async def play(data: dict, request: Request, db: AsyncSession = Depends(get_db))
         }
         result = await send_to_apple_tv(db, request, dev.id, stream, media)
     else:
+        url = await chromecast_stream_url(
+            db, stream, "episode" if is_episode else "movie", tvdb_id if is_episode else tmdb_id
+        )
         result = await cast_service.cast_stream(
             db,
             int(device_id),
-            stream["url"],
+            url,
             stream["content_type"],
             stream["title"] or data.get("title"),
         )

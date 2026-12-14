@@ -67,7 +67,7 @@ def played(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         title = f"The Expanse · S{season:02d}E{number:02d} · Dulcinea"
         return {"url": "http://jf/y", "content_type": "video/mp4", "title": title, "item_id": ITEM}
 
-    async def source(_db: Any, _item_id: str) -> dict[str, Any]:
+    async def source(_db: Any, _item_id: str, _language: str = "") -> dict[str, Any]:
         return {
             "suffix": ".mkv",
             "audio_index": seen.get("audio_index"),
@@ -521,6 +521,7 @@ async def test_vlc_source_picks_the_file_next_to_the_video(monkeypatch: pytest.M
     assert await tv_playback.vlc_source(None, ITEM) == {
         "suffix": ".mkv",
         "audio_index": 2,
+        "chosen_audio": 2,
         "subtitle": {"index": 0, "ext": "srt"},
     }
     # La VO est déjà la piste par défaut : fichier d'origine, pas de remux
@@ -535,6 +536,7 @@ async def test_vlc_source_picks_the_file_next_to_the_video(monkeypatch: pytest.M
     assert await tv_playback.vlc_source(None, ITEM) == {
         "suffix": ".mkv",
         "audio_index": 1,
+        "chosen_audio": 1,
         "subtitle": None,
     }
 

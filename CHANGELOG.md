@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Cast : VO + sous-titres français d'office, aussi pour les releases MULTi
+
+#### Fixed
+- **Cast parti en VF sans sous-titres** (MobLand, 13/12/2026 : release MULTi, VF en première piste, VO anglaise, `.srt` français de Bazarr à côté). Deux causes :
+  - **Apple TV** : la règle « VO + sous-titres FR » reconnaissait la VO au drapeau `IsOriginal` de Jellyfin. Ce drapeau n'existe pas en Jellyfin 10.10 et, ensuite, ne recopie que la marque « original » posée dans le fichier, qu'aucune release MULTi ne pose : la VO n'était jamais trouvée, la règle retombait sur la VF + forcés. Les tests posaient ce drapeau à la main, ce qui masquait le problème
+  - **Chromecast** : aucune règle. Le flux demandé à Jellyfin ne précisait ni piste audio (Jellyfin prend alors la **première**, la VF d'une MULTi) ni sous-titre (aucun)
+- La VO est désormais trouvée par la **langue originale du titre**, lue dans Radarr (film, par TMDB) ou Sonarr v4 (série, par TVDB), comme le fait l'appli TV ; le drapeau `IsOriginal` ne sert plus que de secours
+- **Chromecast** : même règle que l'Apple TV et l'appli TV. Le flux Jellyfin reçoit la piste audio choisie (`AudioStreamIndex`) et le sous-titre, **incrusté dans l'image** (`SubtitleStreamIndex` + `SubtitleMethod=Encode`) : le flux est déjà réencodé en H.264, et le récepteur par défaut du Chromecast n'affiche pas un `.srt` séparé
+
+#### Notes
+- Rappel de la règle : VO + sous-titres **seulement si des sous-titres français complets existent** (posés par Bazarr ou intégrés au MKV, en texte). Sans eux, le cast part en VF, exprès. Les sous-titres image (PGS des Blu-ray) ne comptent pas
+- Langue originale inconnue (Sonarr v3, Radarr / Sonarr injoignable) : comportement d'avant, jamais de blocage du cast
+- Chaque cast écrit dans les journaux du serveur la VO trouvée et les pistes choisies (`Cast Chromecast <item> : VO=en, audio=2, sous-titre=4`) pour diagnostiquer un prochain cas
+- Nouveau module `services/title_language.py` (noms Radarr / Sonarr et codes de piste ramenés à deux lettres : « English », « eng » → « en »). 9 nouveaux tests (`test_cast_languages.py`), dont le cas MobLand de bout en bout sur Chromecast
+
 ### Choisir la version au moment d'ajouter un film ou une série
 
 #### Added
