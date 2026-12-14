@@ -372,6 +372,190 @@ class TestRequestFlow:
         assert sent["addOptions"] == {"searchForMovie": True}  # 1re recherche déjà bonne
 
 
+# ── Version choisie à la main au moment de l'ajout ─────────────
+
+
+@pytest.fixture
+def radarr_stub(monkeypatch):
+    """RadarrClient minimal branché sur le faux Radarr (profil de départ Ultra-HD)."""
+    import app.services.request_service as rs
+
+    fake = FakeServarr("radarr")
+    fake.profiles = [p for p in fake.profiles if p["id"] == ULTRA_HD]
+    state = {"posted": [], "genres": ["Drama"]}
+
+    class Radarr:
+        def __init__(self, **_kw) -> None:
+            self._c = fake.client()
+
+        async def lookup_movie(self, _term):
+            return [_lookup("Le film", state["genres"], 5151)]
+
+        async def get_movies(self):
+            return []
+
+        async def get_root_folders(self):
+            return [{"path": "/movies"}]
+
+        async def get_quality_profiles(self):
+            return await self._c.get("/qualityprofile")
+
+        async def add_movie(self, payload):
+            state["posted"].append(payload)
+            return {"id": 1, **payload}
+
+        async def get(self, *a, **k):
+            return await self._c.get(*a, **k)
+
+        async def post(self, *a, **k):
+            return await self._c.post(*a, **k)
+
+        async def put(self, *a, **k):
+            return await self._c.put(*a, **k)
+
+        async def close(self):
+            await self._c.close()
+
+    monkeypatch.setattr(rs, "RadarrClient", Radarr)
+    return fake, state
+
+
+async def _add_radarr_service() -> None:
+    from app.database import get_db
+    from app.main import app
+    from app.models.service import Service
+    from app.services.encryption import encrypt_api_key
+
+    async for session in app.dependency_overrides[get_db]():
+        session.add(
+            Service(name="Radarr", type="radarr", url="http://r", api_key=encrypt_api_key("k"))
+        )
+
+
+@pytest.mark.usefixtures("no_log")
+class TestApplyChoice:
+    async def test_choice_sets_the_profile(self) -> None:
+        fake = FakeServarr("radarr")
+        payload = _payload()
+        item = _lookup("Dune", ["Science Fiction"])
+        result = await vr.apply_choice(
+            fake.client(), "movie", payload, item, {"language": "vf", "dub": "france"}
+        )
+        assert result["applied"] and result["warning"] is None
+        assert result["version"] == {"language": "vf", "quality": "2160p", "dub": "france"}
+        profile = next(p for p in fake.profiles if p["id"] == payload["qualityProfileId"])
+        assert profile["name"] == f"{TRASH_VF} · VFF"
+        assert vr.decided_recently("movie", item)  # le webhook ne repassera pas derrière
+
+    async def test_unavailable_choice_keeps_the_usual_profile(self) -> None:
+        fake = FakeServarr("radarr")
+        payload = _payload()
+        result = await vr.apply_choice(
+            fake.client(), "movie", payload, _lookup("A", []), {"language": "vostfr"}
+        )
+        assert not result["applied"] and "TRaSH" in result["warning"]
+        assert payload["qualityProfileId"] == ULTRA_HD
+
+    async def test_radarr_down_keeps_the_usual_profile(self) -> None:
+        class Broken:
+            async def get(self, *_a, **_k):
+                raise RuntimeError("injoignable")
+
+        payload = _payload()
+        result = await vr.apply_choice(
+            Broken(), "movie", payload, _lookup("A", []), {"language": "vf"}
+        )
+        assert not result["applied"] and result["warning"] == vr.CHOICE_FALLBACK
+        assert payload["qualityProfileId"] == ULTRA_HD
+
+
+@pytest.mark.usefixtures("no_log")
+class TestAddWithVersion:
+    async def test_chosen_version_is_applied_and_reported(
+        self, client: AsyncClient, auth_headers: dict, radarr_stub
+    ) -> None:
+        fake, state = radarr_stub
+        await _add_radarr_service()
+        resp = await client.post(
+            "/api/requests",
+            json={
+                "title": "Le film",
+                "type": "movie",
+                "tmdb_id": 5151,
+                "version": {"language": "vf", "dub": "france", "quality": None},
+            },
+            headers=auth_headers,
+        )
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["status"] == "searching"
+        assert body["version"]["label"] == "VF (VFF) · 4K" and body["version"]["rule"] is None
+        assert body["version_warning"] is None
+        (sent,) = state["posted"]
+        profile = next(p for p in fake.profiles if p["id"] == sent["qualityProfileId"])
+        assert profile["name"] == f"{TRASH_VF} · VFF"
+        # Relancer la demande depuis le suivi redonne la même version
+        listed = (await client.get("/api/requests", headers=auth_headers)).json()
+        assert listed["items"][0]["quality_profile"] == f"{TRASH_VF} · VFF"
+
+    async def test_choice_beats_the_rules(
+        self, client: AsyncClient, auth_headers: dict, radarr_stub
+    ) -> None:
+        """Dessin animé (règle → VF) ajouté exprès en VO : la VO l'emporte."""
+        fake, state = radarr_stub
+        state["genres"] = ["Animation", "Family"]
+        await _add_radarr_service()
+        resp = await client.post(
+            "/api/requests",
+            json={
+                "title": "Le film",
+                "type": "movie",
+                "tmdb_id": 5151,
+                "version": {"language": "vostfr"},
+            },
+            headers=auth_headers,
+        )
+        body = resp.json()
+        assert body["version"] is None and "TRaSH" in body["version_warning"]
+        # Pas de VF « par règle » en douce : profil habituel
+        assert state["posted"][0]["qualityProfileId"] == ULTRA_HD
+
+    async def test_without_choice_the_rule_is_reported(
+        self, client: AsyncClient, auth_headers: dict, radarr_stub
+    ) -> None:
+        _fake, state = radarr_stub
+        state["genres"] = ["Animation"]
+        await _add_radarr_service()
+        resp = await client.post(
+            "/api/requests",
+            json={"title": "Le film", "type": "movie", "tmdb_id": 5151},
+            headers=auth_headers,
+        )
+        body = resp.json()
+        assert body["version"]["rule"] == "Animation & famille"
+        assert body["version"]["label"] == "VF (VFF) · 4K"
+
+    async def test_no_rule_no_version(
+        self, client: AsyncClient, auth_headers: dict, radarr_stub
+    ) -> None:
+        await _add_radarr_service()
+        resp = await client.post(
+            "/api/requests",
+            json={"title": "Le film", "type": "movie", "tmdb_id": 5151},
+            headers=auth_headers,
+        )
+        body = resp.json()
+        assert body["version"] is None and body["version_warning"] is None
+
+    async def test_invalid_version_is_a_422(self, client: AsyncClient, auth_headers: dict) -> None:
+        resp = await client.post(
+            "/api/requests",
+            json={"title": "X", "type": "movie", "version": {"language": "klingon"}},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 422
+
+
 # ── API ────────────────────────────────────────────────────────
 
 

@@ -328,8 +328,77 @@ async def apply_to_add(
         item.get("title"),
         profile["name"],
     )
-    await _log(media_type, None, item.get("title"), version, rule, "À l'ajout")
+    await _log(media_type, None, item.get("title"), version, f"À l'ajout · règle « {rule.name} »")
     return {"rule": rule.name, "version": version.as_dict(), "profile": profile["name"]}
+
+
+#: Message renvoyé à l'interface quand le choix fait à l'ajout n'a pas pu s'appliquer
+CHOICE_FALLBACK = "Version choisie non appliquée : ajouté avec le profil habituel."
+
+
+async def apply_choice(
+    client: Any,
+    media_type: str,
+    payload: dict[str, Any],
+    item: dict[str, Any],
+    choice: dict[str, Any],
+) -> dict[str, Any]:
+    """Version choisie À LA MAIN au moment de l'ajout (prime sur les règles).
+
+    À appeler juste avant le POST /movie ou /series, à la place de
+    ``apply_to_add``. ``choice`` = ``{"language", "dub", "quality"}`` ;
+    ``quality`` None = la qualité habituelle du titre.
+
+    Ne lève jamais : si la version ne peut pas s'appliquer (données TRaSH
+    absentes, Radarr qui répond mal), le titre part avec le profil habituel
+    et ``warning`` le dit à l'interface. Rend ``{"applied", "version",
+    "profile", "rule", "warning"}``.
+    """
+    # Le webhook d'ajout ne doit pas repasser derrière ce choix
+    remember(media_type, item)
+    chosen = Rule(
+        id="choix",
+        name="choix à l'ajout",
+        language=str(choice.get("language") or ""),
+        dub=str(choice.get("dub") or "any"),
+        quality=choice.get("quality") or None,
+        genres=["*"],
+    )
+    try:
+        mv.Version(chosen.language, chosen.quality or "1080p", chosen.dub)  # contrôle
+        cache = await fresh_trash_cache()
+        resolved = await resolve_profile(
+            client, cache, media_type, chosen, payload.get("qualityProfileId")
+        )
+    except Exception as exc:  # noqa: BLE001 — jamais bloquant
+        logger.warning("Version choisie non appliquée à « %s » : %s", item.get("title"), exc)
+        return {
+            "applied": False,
+            "rule": None,
+            "version": None,
+            "profile": None,
+            "warning": CHOICE_FALLBACK,
+        }
+    if resolved is None:
+        return {
+            "applied": False,
+            "rule": None,
+            "version": None,
+            "profile": None,
+            "warning": "Cette version n'est pas dans les données TRaSH : "
+            "ajouté avec le profil habituel.",
+        }
+    profile, version, _warnings = resolved
+    payload["qualityProfileId"] = profile["id"]
+    logger.info("« %s » ajouté avec la version choisie « %s »", item.get("title"), profile["name"])
+    await _log(media_type, None, item.get("title"), version, "À l'ajout · choisie à la main")
+    return {
+        "applied": True,
+        "rule": None,
+        "version": version.as_dict(),
+        "profile": profile["name"],
+        "warning": None,
+    }
 
 
 async def on_added(media_type: str, media_id: int, client: Any | None = None) -> str | None:
@@ -378,7 +447,13 @@ async def on_added(media_type: str, media_id: int, client: Any | None = None) ->
             media.get("title"),
             profile["name"],
         )
-        await _log(media_type, media_id, media.get("title"), version, rule, "Après l'ajout")
+        await _log(
+            media_type,
+            media_id,
+            media.get("title"),
+            version,
+            f"Après l'ajout · règle « {rule.name} »",
+        )
         return "switched"
     finally:
         if own_client:
@@ -431,8 +506,7 @@ async def _log(
     media_id: int | None,
     title: str | None,
     version: mv.Version,
-    rule: Rule,
-    when: str,
+    detail: str,
 ) -> None:
     from app.services.activity_log import log_event
 
@@ -443,5 +517,5 @@ async def _log(
         media_id=media_id,
         title=title,
         subtitle=mv.version_label(version.as_dict()),
-        detail=f"{when} · règle « {rule.name} »",
+        detail=detail,
     )

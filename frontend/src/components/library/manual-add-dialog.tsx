@@ -23,6 +23,8 @@ import { EASE_OUT } from "@/lib/motion";
 import { SegmentedControl } from "./segmented-control";
 import { MediaThumb } from "./media-thumb";
 import { fromLookup, useAdder, type AddableItem } from "./adder";
+import { AddVersionFields } from "./add-version-fields";
+import type { AddVersion } from "@/hooks/use-requests";
 
 type MediaType = "movie" | "series";
 type IdKind = "tmdb" | "tvdb";
@@ -47,6 +49,8 @@ export function ManualAddDialog({
     const [picked, setPicked] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // null = « Automatique » : les règles de Paramètres › Versions automatiques décident
+    const [version, setVersion] = useState<AddVersion | null>(null);
 
     // Réinitialise le formulaire à chaque ouverture.
     useEffect(() => {
@@ -59,6 +63,7 @@ export function ManualAddDialog({
         setPoster(null);
         setPicked(false);
         setError(null);
+        setVersion(null);
     }, [open, initialTitle]);
 
     const debouncedTitle = useDebounce(title.trim(), 400);
@@ -127,14 +132,14 @@ export function ManualAddDialog({
             in_library: false,
         };
         setSubmitting(true);
-        const ok = await add(item);
+        const ok = await add(item, version);
         setSubmitting(false);
         if (ok) onOpenChange(false);
     };
 
     return (
         <Dialog open={open} onOpenChange={(o) => !submitting && onOpenChange(o)}>
-            <DialogContent className="max-w-lg">
+            <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Ajout manuel</DialogTitle>
                     <DialogDescription>
@@ -262,6 +267,13 @@ export function ManualAddDialog({
                               ? "L'ID TVDB se trouve sur la fiche thetvdb.com. Sonarr est indexé sur TVDB : c'est l'ID le plus fiable."
                               : "Avec un ID TMDB, ArrMada retrouve l'ID TVDB correspondant avant l'envoi à Sonarr."}
                     </p>
+
+                    <fieldset className="space-y-2">
+                        <legend className="text-sm font-medium leading-none">Version</legend>
+                        <div className="pt-1">
+                            <AddVersionFields value={version} onChange={setVersion} />
+                        </div>
+                    </fieldset>
 
                     <AnimatePresence>
                         {error && (

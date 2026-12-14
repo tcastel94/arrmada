@@ -30,6 +30,7 @@ import {
     Clock,
     ExternalLink,
     Film,
+    Languages,
     Loader2,
     Play,
     Plus,
@@ -435,7 +436,7 @@ function AddAction({
     onShowTracking?: () => void;
     onNavigate: () => void;
 }) {
-    const { add, stateOf } = useAdder();
+    const { add, chooseVersion, stateOf } = useAdder();
     const state = stateOf(item.key);
     const service = item.type === "series" ? "Sonarr" : "Radarr";
 
@@ -479,10 +480,18 @@ function AddAction({
     }
 
     return (
-        <Button onClick={() => add(item)} disabled={state === "adding"} className="min-w-[11rem]">
-            {state === "adding" ? <Loader2 className="animate-spin" /> : <Plus />}
-            {state === "adding" ? "Ajout en cours…" : `Ajouter à ${service}`}
-        </Button>
+        <>
+            {/* Ajout direct : les règles automatiques décident de la version */}
+            <Button onClick={() => add(item)} disabled={state === "adding"} className="min-w-[11rem]">
+                {state === "adding" ? <Loader2 className="animate-spin" /> : <Plus />}
+                {state === "adding" ? "Ajout en cours…" : `Ajouter à ${service}`}
+            </Button>
+            {/* … ou choisir la version de ce titre (VF, VFF, MULTi, 4K…) avant l'ajout */}
+            <Button variant="outline" onClick={() => chooseVersion(item)} disabled={state === "adding"} title="Choisir la version avant l'ajout">
+                <Languages />
+                Version…
+            </Button>
+        </>
     );
 }
 
