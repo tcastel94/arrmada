@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Appli TV : plus de coupures « Serveur injoignable » par manque de mémoire (APK 2.16.3)
+
+#### Fixed
+- **Lecture coupée toutes les 65 s environ** sur un film converti en 1080p (Shield, 16/12/2026, 9 coupures en 11 min), avec le message « Serveur injoignable un instant » alors que le serveur répondait. Le lecteur gardait le réglage d'origine de Media3 (50 s d'avance, jusqu'à environ 137 Mio) dans une appli limitée à 192 Mio : la mémoire se remplissait, le chargement plantait (`OutOfMemoryError`) et la lecture s'arrêtait au bout de son avance
+- **Avance du lecteur calée sur la mémoire de l'appli** : un tiers au plus (64 Mio pour 192 Mio, soit environ 25 s à 20 Mb/s), et jamais plus que le réglage habituel de Media3
+- **Plafond de mémoire relevé** (`largeHeap`) : l'appareil qui l'accepte laisse plus de place au lecteur, utile aux remux 4K à gros débit
+- **La vraie cause à l'écran** : « Mémoire de l'appareil pleine : reprise… » au lieu de « Serveur injoignable ». La reprise est plus rapide (0,3 s d'attente au lieu de 2 s) et ne saute jamais un passage du film
+
+#### Added
+- Journal de lecture : une ligne « mémoire » au lancement (mémoire accordée à l'appli, avance maximale du lecteur)
+
+#### Tests
+- 7 nouveaux tests JVM, dont deux sur le vrai contrôleur de chargement de Media3 (il s'arrête au plafond)
+
+#### Non vérifié sans Shield
+- La mémoire réellement accordée avec `largeHeap` (visible dans le journal de lecture) et la disparition des coupures sur un film entier
+
 ### Cast : VO + sous-titres français d'office, aussi pour les releases MULTi
 
 #### Fixed

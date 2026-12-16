@@ -15,12 +15,14 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import fr.arrmada.app.ArrMadaApplication
+import fr.arrmada.app.data.PlayerMemoryLogic
 
 // Mise en place du lecteur, une fois par lecture : création d'ExoPlayer
 // (langues préférées, décodeurs, accès au serveur) et, au téléphone ou à la
@@ -91,6 +93,7 @@ internal fun createPlayer(context: Context, app: ArrMadaApplication, audioSwitch
     return ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
         .setTrackSelector(trackSelector)
+        .setLoadControl(playerLoadControl(Runtime.getRuntime().maxMemory()))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             true,
@@ -104,6 +107,15 @@ internal fun createPlayer(context: Context, app: ArrMadaApplication, audioSwitch
         // démarrer même si Jellyfin est encore en train de les extraire
         .apply { playWhenReady = true }
 }
+
+/**
+ * Règle de chargement du lecteur : celle de Media3 (50 s d'avance), avec un
+ * plafond en octets adapté à la mémoire de l'appli ([heapBytes]). Sans lui,
+ * un flux à gros débit remplit la mémoire et coupe la lecture (PlayerMemoryLogic).
+ */
+@OptIn(UnstableApi::class)
+internal fun playerLoadControl(heapBytes: Long): DefaultLoadControl =
+    DefaultLoadControl.Builder().setTargetBufferBytes(PlayerMemoryLogic.bufferBytes(heapBytes)).build()
 
 /** Téléphone / tablette ([touch]) : plein écran, à l'horizontale, pendant la lecture. */
 @Composable

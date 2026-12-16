@@ -67,6 +67,13 @@ class PlaybackRecoveryLogicTest {
     }
 
     @Test
+    fun `memoire pleine, on relance sans jamais sauter un passage du film`() {
+        assertEquals(Action.RETRY, decide(Kind.MEMORY, attempts = tries(1)))
+        assertEquals(Action.RETRY, decide(Kind.MEMORY, attempts = tries(2)))
+        assertEquals(Action.ESCALATE, decide(Kind.MEMORY, attempts = tries(3)))
+    }
+
+    @Test
     fun `passage abime, une relance puis deux sauts puis on arrete`() {
         for (kind in listOf(Kind.VIDEO_DECODER, Kind.AUDIO_DECODER, Kind.CONTAINER, Kind.OTHER)) {
             assertEquals(Action.SKIP_AHEAD, decide(kind, attempts = tries(1)))
@@ -127,6 +134,7 @@ class PlaybackRecoveryLogicTest {
     fun `message de reprise, selon ce qui a lache`() {
         assertEquals("Sortie son perdue : reprise…", PlaybackRecoveryLogic.message(Kind.AUDIO_OUTPUT, Action.RETRY))
         assertEquals("Serveur injoignable un instant : reprise…", PlaybackRecoveryLogic.message(Kind.NETWORK, Action.RETRY))
+        assertEquals("Mémoire de l’appareil pleine : reprise…", PlaybackRecoveryLogic.message(Kind.MEMORY, Action.RETRY))
         assertEquals("Accroc de lecture : reprise au même endroit", PlaybackRecoveryLogic.message(Kind.VIDEO_DECODER, Action.RETRY))
         assertEquals("Passage illisible : saut de 15 s", PlaybackRecoveryLogic.message(Kind.CONTAINER, Action.SKIP_AHEAD, 15_000))
         // Dits ailleurs : pistes vérifiées (FFmpeg), secours de format

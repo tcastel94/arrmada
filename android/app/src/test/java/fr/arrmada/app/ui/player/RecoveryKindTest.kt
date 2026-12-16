@@ -1,6 +1,7 @@
 package fr.arrmada.app.ui.player
 
 import androidx.media3.common.PlaybackException
+import androidx.media3.exoplayer.upstream.Loader
 import fr.arrmada.app.data.PlaybackRecoveryLogic.Kind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,6 +37,18 @@ class RecoveryKindTest {
         assertEquals(Kind.NETWORK, recoveryKind(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null))
         assertEquals(Kind.CONTAINER, recoveryKind(PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, null))
         assertEquals(Kind.CONTAINER, recoveryKind(PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED, null))
+    }
+
+    @Test
+    fun fullMemoryIsNotANetworkFailure() {
+        // Shield, 16/12/2026 : Media3 emballe l'OutOfMemoryError dans une erreur de source
+        // (ERROR_CODE_IO_UNSPECIFIED), annoncée à tort « Serveur injoignable »
+        val cause = Loader.UnexpectedLoaderException(OutOfMemoryError("Failed to allocate a 65552 byte allocation"))
+        assertEquals(Kind.MEMORY, recoveryKind(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null, cause))
+        // Une vraie coupure garde sa sorte
+        assertEquals(Kind.NETWORK, recoveryKind(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null, java.io.IOException("reset")))
+        val message = describe(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null, "ERROR_CODE_IO_UNSPECIFIED", "Source error", cause)
+        assertEquals("Mémoire de l’appareil pleine : ferme l’appli, rouvre-la et relance la lecture.", message)
     }
 
     @Test
