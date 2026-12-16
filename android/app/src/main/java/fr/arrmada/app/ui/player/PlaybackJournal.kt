@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.source.MediaLoadData
 import fr.arrmada.app.ArrMadaApplication
 import fr.arrmada.app.BuildConfig
 import fr.arrmada.app.data.JournalBuffer
+import fr.arrmada.app.data.PlayerMemoryLogic
 import fr.arrmada.app.data.PlayerReport
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -104,6 +105,9 @@ internal class PlaybackJournal(
             (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
         }.getOrNull()
         if (mode != null) note("écran : ${mode.physicalWidth}x${mode.physicalHeight} à ${"%.2f".format(mode.refreshRate)} Hz")
+        // Mémoire pleine = lecture coupée (PlayerMemoryLogic) : ce que l'appareil accorde, et la part du lecteur
+        val heap = Runtime.getRuntime().maxMemory()
+        note("mémoire : ${heap / MIB} Mio pour l'appli, avance du lecteur limitée à ${PlayerMemoryLogic.bufferBytes(heap) / MIB} Mio")
     }
 
     /**
@@ -294,6 +298,7 @@ internal class PlaybackJournal(
 
     private companion object {
         const val DROPPED_FRAMES_NOTED = 15
+        const val MIB = 1024 * 1024
 
         /** Formats que la sortie HDMI peut transmettre sans les décoder (passthrough). */
         val PASSTHROUGH = listOf(

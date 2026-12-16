@@ -30,6 +30,7 @@ object PlaybackRecoveryLogic {
         AUDIO_OUTPUT, // sortie son : HDMI qui se resynchronise, ampli qui change de mode
         CONTAINER, // morceau du fichier illisible
         NETWORK, // serveur ou réseau : coupure, réponse en erreur
+        MEMORY, // mémoire de l'appli pleine pendant le chargement (le serveur, lui, répond)
         OTHER,
     }
 
@@ -95,8 +96,9 @@ object PlaybackRecoveryLogic {
         if (tried.size >= MAX_ATTEMPTS) return Action.ESCALATE
         val here = sameSpot(attempts, nowMs, positionMs)
         return when (kind) {
-            // Rien d'abîmé dans le fichier : c'est une question de temps (HDMI, réseau)
-            Kind.AUDIO_OUTPUT, Kind.NETWORK -> if (here < PATIENT_RETRIES) Action.RETRY else Action.ESCALATE
+            // Rien d'abîmé dans le fichier : c'est une question de temps
+            // (HDMI, réseau) ou de place (la relance vide l'avance chargée) : jamais de saut
+            Kind.AUDIO_OUTPUT, Kind.NETWORK, Kind.MEMORY -> if (here < PATIENT_RETRIES) Action.RETRY else Action.ESCALATE
             // Donnée abîmée : une relance, puis on saute le passage (deux sauts au plus)
             else -> when (here) {
                 0 -> Action.RETRY
@@ -137,6 +139,7 @@ object PlaybackRecoveryLogic {
         Action.RETRY -> when (kind) {
             Kind.AUDIO_OUTPUT -> "Sortie son perdue : reprise…"
             Kind.NETWORK -> "Serveur injoignable un instant : reprise…"
+            Kind.MEMORY -> "Mémoire de l’appareil pleine : reprise…"
             else -> "Accroc de lecture : reprise au même endroit"
         }
     }

@@ -47,6 +47,12 @@ internal fun audioDecoderFailed(e: PlaybackException): Boolean =
 internal fun videoDecoderFailed(e: PlaybackException): Boolean =
     recoveryKind(e.errorCode, rendererMime(e)) == PlaybackRecoveryLogic.Kind.VIDEO_DECODER
 
+/** Mémoire de l'appli pleine, quelque part dans la chaîne des causes de [e] ? */
+internal fun outOfMemory(e: Throwable?): Boolean = generateSequence(e) { it.cause }.take(MAX_CAUSES).any { it is OutOfMemoryError }
+
+/** Causes remontées au plus : une chaîne qui se mord la queue ne bloque pas l'appli. */
+private const val MAX_CAUSES = 10
+
 /**
  * Sorte de panne, pour la règle des reprises (PlaybackRecoveryLogic), d'après
  * le code d'erreur du lecteur ([code], PlaybackException.ERROR_CODE_…) et le
@@ -55,8 +61,13 @@ internal fun videoDecoderFailed(e: PlaybackException): Boolean =
  *
  * Les codes de Media3 sont rangés par milliers : 2xxx lecture du flux
  * (réseau, serveur), 3xxx contenu illisible, 4xxx décodeurs, 5xxx sortie son.
+ *
+ * [cause] : l'erreur elle-même, ou celle qu'elle emballe. Une mémoire pleine
+ * arrive avec le code d'une erreur de lecture du flux (ERROR_CODE_IO_UNSPECIFIED) :
+ * seule la cause la distingue d'une coupure réseau.
  */
-internal fun recoveryKind(code: Int, rendererMime: String?): PlaybackRecoveryLogic.Kind = when {
+internal fun recoveryKind(code: Int, rendererMime: String?, cause: Throwable? = null): PlaybackRecoveryLogic.Kind = when {
+    outOfMemory(cause) -> PlaybackRecoveryLogic.Kind.MEMORY
     rendererMime?.startsWith("audio/") == true && code in AUDIO_DECODER_ERRORS -> PlaybackRecoveryLogic.Kind.AUDIO_DECODER
     rendererMime?.startsWith("video/") == true &&
         (code in AUDIO_DECODER_ERRORS || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED) ->
@@ -68,7 +79,7 @@ internal fun recoveryKind(code: Int, rendererMime: String?): PlaybackRecoveryLog
 }
 
 /** Sorte de panne de l'erreur [e] (voir ci-dessus). */
-internal fun recoveryKind(e: PlaybackException): PlaybackRecoveryLogic.Kind = recoveryKind(e.errorCode, rendererMime(e))
+internal fun recoveryKind(e: PlaybackException): PlaybackRecoveryLogic.Kind = recoveryKind(e.errorCode, rendererMime(e), e)
 
 /**
  * Échec d'une action Sous-titres (Bazarr), en clair : serveur trop ancien
@@ -128,15 +139,16 @@ internal fun describe(e: PlaybackException, container: String, how: String): Str
 }
 
 /** Message lisible pour les erreurs de lecture les plus courantes. */
-internal fun describe(e: PlaybackException): String = describe(e.errorCode, rendererMime(e), e.errorCodeName, e.message)
+internal fun describe(e: PlaybackException): String = describe(e.errorCode, rendererMime(e), e.errorCodeName, e.message, e)
 
 /**
  * Message lisible pour le code d'erreur [code]. [rendererMime] : format de la
  * piste en cause, pour ne pas accuser l'image quand c'est le son qui coince
  * (et l'inverse) ; [codeName] et [message] : ce que dit le lecteur, repris
- * tels quels pour une erreur sans message à nous.
+ * tels quels pour une erreur sans message à nous ; [cause] : comme pour [recoveryKind].
  */
-internal fun describe(code: Int, rendererMime: String?, codeName: String, message: String?): String {
+internal fun describe(code: Int, rendererMime: String?, codeName: String, message: String?, cause: Throwable? = null): String {
+    if (outOfMemory(cause)) return "Mémoire de l’appareil pleine : ferme l’appli, rouvre-la et relance la lecture."
     val audio = rendererMime?.startsWith("audio/") == true
     return when (code) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
