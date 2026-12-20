@@ -30,7 +30,8 @@ async def _recent_arrmada_play(db, tmdb_id: int | None) -> bool:
     """True if Arrmada launched this TMDB on Kodi within the last 2 minutes."""
     if not tmdb_id:
         return False
-    cutoff = datetime.now(UTC) - timedelta(seconds=120)
+    # ActivityEvent.ts est SANS fuseau : heure UTC sans étiquette (sinon DataError asyncpg)
+    cutoff = (datetime.now(UTC) - timedelta(seconds=120)).replace(tzinfo=None)
     stmt = (
         select(ActivityEvent.id)
         .where(

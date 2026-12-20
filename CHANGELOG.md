@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Gardien des sous-titres : il ne passait jamais sur PostgreSQL
+
+#### Fixed
+- **Chaque passage échouait** (« can't subtract offset-naive and offset-aware datetimes ») : une date avec fuseau était comparée à `activity_events.ts`, qui est sans fuseau. PostgreSQL refuse, SQLite (les tests) l'accepte
+- Même erreur corrigée dans la détection des lectures lancées sur Kodi et dans le filtre de date du journal d'activité
+
+#### Tests
+- `test_naive_timestamps.py` : vérifie les dates envoyées à la base, puisque SQLite ne signale pas l'erreur
+
 ### Appli TV : plus de coupures « Serveur injoignable » par manque de mémoire (APK 2.16.3)
 
 #### Fixed

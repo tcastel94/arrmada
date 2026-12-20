@@ -112,7 +112,9 @@ async def query_events(
     if search:
         stmt = stmt.where(ActivityEvent.title.ilike(f"%{search}%"))
     if since_ts:
-        stmt = stmt.where(ActivityEvent.ts >= datetime.fromtimestamp(since_ts, tz=UTC))
+        # ActivityEvent.ts est SANS fuseau : heure UTC sans étiquette (sinon DataError asyncpg)
+        since = datetime.fromtimestamp(since_ts, tz=UTC).replace(tzinfo=None)
+        stmt = stmt.where(ActivityEvent.ts >= since)
     stmt = stmt.order_by(ActivityEvent.ts.desc()).limit(limit)
     res = await db.execute(stmt)
     return list(res.scalars().all())
