@@ -295,7 +295,9 @@ async def _interest(series: list[dict]) -> tuple[set[int], set[int]]:
     from app.models.watch_state import WatchState
     from app.models.watchlist import WatchlistItem
 
-    since = datetime.now(UTC) - timedelta(days=RECENT_IMPORT_DAYS)
+    # ActivityEvent.ts est un TIMESTAMP SANS fuseau : asyncpg refuse de le comparer
+    # à une date avec fuseau (DataError). On garde donc l'heure UTC, sans l'étiquette.
+    since = (datetime.now(UTC) - timedelta(days=RECENT_IMPORT_DAYS)).replace(tzinfo=None)
     started = datetime.now(UTC) - timedelta(days=IN_PROGRESS_DAYS)
     async with session_factory() as db:
         listed = (
