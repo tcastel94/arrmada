@@ -16,39 +16,78 @@ import type { PlayHandler } from "./rest-view";
 
 const TONIGHT_TABS = [
     { key: "resume", label: "Reprendre" },
+    { key: "suggestions", label: "Suggestions" },
     { key: "watchlist", label: "Ma liste" },
     { key: "fresh", label: "Nouveaux films" },
+    { key: "family", label: "En famille" },
 ] as const;
 type TonightKey = (typeof TONIGHT_TABS)[number]["key"];
 
-export function TonightShelf({ tonight, inRoom, onPlay }: { tonight: NonNullable<Ambient["tonight"]>; inRoom: string; onPlay: PlayHandler }) {
+/** « À la une » : titres commencés montrés avant les suggestions. */
+const FRONT_RESUME = 3;
+/** À partir de ce nombre d'affiches, la rangée remplit l'écran à elle seule. */
+const FULL_ROW = 8;
+
+/** Y a-t-il quelque chose à proposer ce soir ? */
+export const hasTonightTiles = (tonight: Ambient["tonight"]): boolean => !!tonight && TONIGHT_TABS.some((tab) => (tonight[tab.key]?.length ?? 0) > 0);
+
+export function TonightShelf({
+    tonight,
+    inRoom,
+    onPlay,
+    tileWidth = 15,
+    compact = false,
+    accent = "#4A9EFF",
+    heading = true,
+}: {
+    tonight: NonNullable<Ambient["tonight"]>;
+    inRoom: string;
+    onPlay: PlayHandler;
+    /** Largeur d'une affiche, en unités d'écran */
+    tileWidth?: number;
+    /** Une seule ligne sous l'affiche (écrans avec décor : la place manque) */
+    compact?: boolean;
+    /** Couleur de l'onglet choisi quand `compact` */
+    accent?: string;
+    /** Titre « Ce soir » devant les onglets */
+    heading?: boolean;
+}) {
     // Une seule rangée à la fois (lisible depuis le canapé) : onglets, et
     // seulement ceux qui ont quelque chose à proposer
-    const tabs = TONIGHT_TABS.filter((tab) => tonight[tab.key].length > 0);
-    const [picked, setPicked] = useState<TonightKey | null>(null);
-    const active = tabs.find((tab) => tab.key === picked)?.key ?? tabs[0]?.key;
+    const tabs = TONIGHT_TABS.filter((tab) => (tonight[tab.key]?.length ?? 0) > 0);
+    // Décor avec la place pour un onglet de plus : « À la une » s'ouvre d'abord,
+    // pour voir des suggestions sans rien toucher même s'il y a beaucoup à reprendre
+    const front = compact && heading && (tonight.suggestions?.length ?? 0) > 0 && tonight.resume.length > 0;
+    const [picked, setPicked] = useState<TonightKey | "front" | null>(null);
+    const active = tabs.find((tab) => tab.key === picked)?.key ?? (front ? "front" : tabs[0]?.key);
     const [chosen, setChosen] = useState<AmbientTile | null>(null);
     if (!active) return null;
+    // Décors : une rangée courte (« Reprendre » n'a souvent que deux ou trois
+    // titres) est complétée par des suggestions de la médiathèque
+    const main = active === "front" ? tonight.resume.slice(0, FRONT_RESUME) : (tonight[active] ?? []);
+    const more = compact && active !== "suggestions" && main.length < FULL_ROW ? (tonight.suggestions ?? []) : [];
     return (
         // shrink-0 : les affiches gardent toujours leur taille ; ce sont les panneaux du bas qui cèdent
-        <section className="flex shrink-0 flex-col" style={{ gap: u(1.8) }}>
-            <div className="flex items-center" style={{ gap: u(1.2) }}>
-                <p className="flex items-center text-slate-300" style={{ fontSize: u(3.4), gap: u(1.2), marginRight: u(1.5) }}>
-                    <Popcorn style={{ width: u(3.6), height: u(3.6) }} className="text-[#4A9EFF]" />
-                    Ce soir
-                </p>
-                {tabs.map((tab) => (
+        <section className="flex shrink-0 flex-col" style={{ gap: u(compact ? 1.4 : 1.8) }}>
+            <div className="flex items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style={{ gap: u(compact ? 1 : 1.2) }}>
+                {heading && (
+                    <p className="flex shrink-0 items-center whitespace-nowrap text-slate-300" style={{ fontSize: u(compact ? 3 : 3.4), gap: u(1.2), marginRight: u(compact ? 1 : 1.5) }}>
+                        <Popcorn style={{ width: u(3.6), height: u(3.6), color: accent }} />
+                        Ce soir
+                    </p>
+                )}
+                {[...(front ? [{ key: "front" as const, label: "À la une" }] : []), ...tabs].map((tab) => (
                     <button
                         key={tab.key}
                         type="button"
                         onClick={() => setPicked(tab.key)}
                         className={cn(
-                            "rounded-full transition-colors duration-200",
-                            tab.key === active ? "bg-white text-black" : "bg-white/[0.08] text-slate-300 active:bg-white/[0.15]",
+                            "shrink-0 whitespace-nowrap rounded-full transition-colors duration-200",
+                            tab.key !== active ? "bg-white/[0.08] text-slate-300 active:bg-white/[0.15]" : compact ? "font-semibold text-[#0b1220]" : "bg-white text-black",
                         )}
-                        style={{ fontSize: u(2.6), padding: `${u(0.9)} ${u(2.4)}` }}
+                        style={{ fontSize: u(!heading ? 2.25 : compact ? 2.35 : 2.6), padding: `${u(0.9)} ${u(!heading ? 1.6 : compact ? 1.8 : 2.4)}`, background: compact && tab.key === active ? accent : undefined }}
                     >
-                        {tab.label}
+                        {compact && tab.key === "fresh" ? "Nouveautés" : tab.label}
                     </button>
                 ))}
             </div>
@@ -58,8 +97,19 @@ export function TonightShelf({ tonight, inRoom, onPlay }: { tonight: NonNullable
                 className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 style={{ gap: u(2.4), scrollPaddingLeft: 0 }}
             >
-                {tonight[active].map((tile, i) => (
-                    <TonightTile key={`${tile.title}-${tile.subtitle}-${i}`} tile={tile} index={i} onPick={() => setChosen(tile)} />
+                {main.map((tile, i) => (
+                    <TonightTile key={`${tile.title}-${tile.subtitle}-${i}`} tile={tile} index={i} width={tileWidth} compact={compact} onPick={() => setChosen(tile)} />
+                ))}
+                {more.length > 0 && (
+                    <p
+                        className="flex shrink-0 items-center justify-center border-r border-white/15 font-semibold uppercase text-slate-400 [writing-mode:vertical-rl]"
+                        style={{ height: u(tileWidth * 1.5), fontSize: u(1.9), letterSpacing: "0.14em", paddingRight: u(0.6), transform: "rotate(180deg)" }}
+                    >
+                        Suggestions
+                    </p>
+                )}
+                {more.map((tile, i) => (
+                    <TonightTile key={`plus-${tile.title}-${i}`} tile={tile} index={main.length + i} width={tileWidth} compact={compact} onPick={() => setChosen(tile)} />
                 ))}
             </div>
             {/* Portail vers <body> : la page entière est décalée de quelques pixels
@@ -74,7 +124,7 @@ export function TonightShelf({ tonight, inRoom, onPlay }: { tonight: NonNullable
     );
 }
 
-function TonightTile({ tile, index, onPick }: { tile: AmbientTile; index: number; onPick: () => void }) {
+function TonightTile({ tile, index, width, compact, onPick }: { tile: AmbientTile; index: number; width: number; compact: boolean; onPick: () => void }) {
     return (
         <motion.button
             type="button"
@@ -84,7 +134,7 @@ function TonightTile({ tile, index, onPick }: { tile: AmbientTile; index: number
             transition={{ duration: 0.35, delay: Math.min(index, 6) * 0.04, ease: [0.22, 1, 0.36, 1] }}
             whileTap={{ scale: 0.96 }}
             className="shrink-0 snap-start text-left"
-            style={{ width: u(15) }}
+            style={{ width: u(width) }}
         >
             <div className="relative overflow-hidden bg-white/[0.06]" style={{ aspectRatio: "2 / 3", borderRadius: u(1.6) }}>
                 {tile.poster ? (
@@ -101,12 +151,14 @@ function TonightTile({ tile, index, onPick }: { tile: AmbientTile; index: number
                     </div>
                 )}
             </div>
-            <p className="truncate text-slate-200" style={{ fontSize: u(2.4), marginTop: u(1) }}>
+            <p className="truncate text-slate-200" style={{ fontSize: u(compact ? 2.1 : 2.4), marginTop: u(compact ? 0.7 : 1) }}>
                 {tile.title}
             </p>
-            <p className="truncate text-slate-500" style={{ fontSize: u(2.1) }}>
-                {tile.subtitle}
-            </p>
+            {!compact && (
+                <p className="truncate text-slate-500" style={{ fontSize: u(2.1) }}>
+                    {tile.subtitle}
+                </p>
+            )}
         </motion.button>
     );
 }
@@ -139,7 +191,8 @@ function LaunchSheet({ tile, inRoom, onPlay, onClose }: { tile: AmbientTile; inR
         }
     };
 
-    const what = tile.kind === "episode" ? `${tile.title} · ${tile.subtitle}` : tile.title;
+    // Série proposée sans avoir été commencée : elle démarre au tout premier épisode
+    const what = tile.kind === "episode" ? `${tile.title} · ${tile.subtitle}` : tile.kind === "series" && tile.play && !tile.play.resume ? `${tile.title} · premier épisode` : tile.title;
     return (
         <motion.div
             // Rendue hors de la page (portail) : l'unité --u y est redéclarée

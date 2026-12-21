@@ -38,8 +38,20 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services.screen_decor import Decor
+
 # Catalogue des widgets, dans l'ordre de l'affichage par défaut
-WIDGETS = ("clock", "tonight", "upcoming", "downloads", "amp", "weather", "home")
+WIDGETS = (
+    "clock",
+    "tonight",
+    "upcoming",
+    "downloads",
+    "amp",
+    "weather",
+    "home",
+    "tempo",
+    "school",
+)
 DEFAULT_WIDGETS = ["clock", "tonight", "upcoming", "downloads", "amp"]
 
 MAX_SLOTS = 12
@@ -94,6 +106,10 @@ class ScreenLayout(BaseModel):
     slots: list[Slot] = Field(default_factory=list, max_length=MAX_SLOTS)
     weather_entity: str | None = None
     home_entities: list[str] = Field(default_factory=list, max_length=MAX_HOME_ENTITIES)
+    # Noms à l'écran, quand celui de HA est trop long (« Voiture », « Véranda »)
+    home_names: dict[str, str] = Field(default_factory=dict, max_length=MAX_HOME_ENTITIES)
+    # Maison ou salle obscure (ADR-026) ; « classic » : pas de dessin
+    decor: Decor = Field(default_factory=Decor)
 
     @field_validator("default")
     @classmethod
@@ -118,6 +134,11 @@ class ScreenLayout(BaseModel):
         if len(set(cleaned)) != len(cleaned):
             raise ValueError("Une entité ne peut figurer qu'une fois")
         return cleaned
+
+    @field_validator("home_names")
+    @classmethod
+    def _names(cls, value: dict[str, str]) -> dict[str, str]:
+        return {k: v.strip()[:30] for k, v in value.items() if ENTITY_ID.match(k) and v.strip()}
 
     def used_widgets(self) -> set[str]:
         """Widgets affichés dans au moins un créneau (ou par défaut)."""

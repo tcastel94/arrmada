@@ -245,7 +245,8 @@ _DEVICE_ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 # Périmètre « écran d'appoint » : il affiche ; seule commande permise, la
 # télécommande tactile de la lecture en cours de SA pièce (pause, ±30 s,
 # intro, pistes : actions et valeurs bornées par tv_remote.clean_command).
-# Rien d'autre : ni ampli, ni téléchargements, ni réglages.
+# Ambiances : seulement celles choisies pour cet écran (ADR-026).
+# Rien d'autre : ni téléchargements, ni réglages.
 _SCREEN_ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (method, re.compile(pattern))
     for method, pattern in (
@@ -255,6 +256,8 @@ _SCREEN_ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # « Ce soir » : lancer sur la TV de SA pièce un titre que l'écran propose
         # (le serveur vérifie qu'il fait partie de « Ce soir »)
         ("POST", r"/api/ambient/play"),
+        # Ambiance de CET écran, par son rang dans la liste réglée par l'administrateur
+        ("POST", r"/api/ambient/scene"),
         # Filmographie d'un acteur (fiche du film sur la tablette), lecture seule
         ("GET", r"/api/ambient/person/\d+"),
         # Fiche d'un téléchargement au toucher (vitesse, sources…), lecture seule

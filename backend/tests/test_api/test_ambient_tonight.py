@@ -68,6 +68,75 @@ def test_rows_without_duplicates() -> None:
     assert rows["fresh"][0]["play"]["resume"] is False
 
 
+def _title(kind: str, ext: int, title: str, **more) -> dict:
+    return {"type": kind, "tmdb_id": ext, "title": title, "has_file": True, "added": _iso(90),
+            "genres": ["Drama"], "rating": 7, "first_season_complete": True, **more}  # fmt: skip
+
+
+def test_suggestions_come_from_the_library_and_were_never_started() -> None:
+    library = [
+        _title("movie", 1, "À voir"),
+        _title("movie", 2, "Déjà vu"),
+        _title("movie", 3, "Commencé"),
+        _title("movie", 4, "Pas sur le NAS", has_file=False),
+        _title("series", 10, "Série neuve"),
+        _title("series", 11, "Série commencée"),
+        _title("series", 12, "Saison 1 incomplète", first_season_complete=False),
+    ]
+    summary = {
+        "movies": {"2": {"watched": True}, "3": {"watched": False, "position": 60}},
+        "series": {"11": {"watched_episodes": 1, "last": None}},
+        "continue": [],
+    }
+    rows = ambient_tonight.build(summary, library, [], NOW)
+    assert [t["title"] for t in rows["suggestions"]] == ["À voir", "Série neuve"]
+    # Une série se lance au tout premier épisode, et la TV accepte cette demande
+    assert rows["suggestions"][1]["play"] == {"media_type": "episode", "id": "10", "season": 1,
+                                              "episode": 1, "title": "Série neuve", "resume": False}  # fmt: skip
+    assert ("episode", "10", 1, 1) in ambient_tonight.offered(rows)
+
+
+def test_suggestions_follow_tastes_and_change_every_day() -> None:
+    library = [_title("movie", 900 + i, f"Vu {i}", genres=["Comedy"]) for i in range(5)]
+    library += [_title("movie", i, f"Comédie {i}", genres=["Comedy"]) for i in range(1, 41)]
+    library += [_title("movie", i, f"Horreur {i}", genres=["Horror"]) for i in range(41, 81)]
+    summary = {"movies": {str(900 + i): {"watched": True} for i in range(5)}, "series": {}}
+
+    def titles(day: int) -> list[str]:
+        rows = ambient_tonight.build(summary, library, [], NOW + timedelta(days=day))
+        return [t["title"] for t in rows["suggestions"]]
+
+    today = titles(0)
+    assert len(today) == ambient_tonight.MAX_SUGGESTIONS  # aucune série : que des films
+    assert all(t.startswith("Comédie") for t in today)
+    assert titles(0) == today and titles(1) != today
+
+
+def test_suggestions_do_not_repeat_other_rows() -> None:
+    library = [
+        _title("movie", 1, "Récent", added=_iso(1)),
+        _title("movie", 2, "Pour tous", genres=["Family"]),
+        _title("movie", 3, "Autre"),
+    ]
+    rows = ambient_tonight.build({}, library, [], NOW)
+    assert [t["title"] for t in rows["fresh"]] == ["Récent"]
+    assert [t["title"] for t in rows["family"]] == ["Pour tous"]
+    assert [t["title"] for t in rows["suggestions"]] == ["Autre"]
+
+
+def test_first_season_complete() -> None:
+    from app.services.media_aggregator import _first_season_complete
+
+    def season(number: int, have: int, total: int) -> dict:
+        return {"seasonNumber": number,
+                "statistics": {"episodeFileCount": have, "totalEpisodeCount": total}}  # fmt: skip
+
+    assert _first_season_complete([season(0, 0, 3), season(1, 8, 8)])
+    assert not _first_season_complete([season(1, 7, 8), season(2, 8, 8)])
+    assert not _first_season_complete([season(1, 0, 0)])
+    assert not _first_season_complete(None)
+
+
 def test_offered_plays() -> None:
     offer = ambient_tonight.offered(ambient_tonight.build(SUMMARY, LIBRARY, WATCHLIST, NOW))
     assert ("movie", "5", 0, 0) in offer and ("episode", "403245", 2, 3) in offer

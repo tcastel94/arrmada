@@ -3,6 +3,7 @@
 
 import { API_URL } from "@/lib/constants";
 import type { Ambient, AmbientPlay, RemoteAction } from "@/lib/ambient";
+import type { SceneOrder } from "@/lib/screen-decor";
 
 /** Relevé du serveur (s). La position avance toute seule entre deux relevés. */
 export const POLL_MS = 10_000;
@@ -18,6 +19,11 @@ export const AMBIENT_TIMEOUT_MS = 8_000;
 export const AMBIENT_RETRY_DELAY_MS = 2_000;
 /** Après une commande : le temps que la TV l'applique et renvoie son état. */
 export const AFTER_COMMAND_MS = 1_200;
+/**
+ * Aucune réponse depuis ce délai : le serveur est tenu pour éteint, et l'écran
+ * passe à son affichage de secours (dessin, heure, ce qui reste vrai).
+ */
+export const OFFLINE_MS = 90_000;
 /** Toucher l'écran pendant un film : luminosité de repos pendant ce temps. */
 export const WAKE_MS = 20_000;
 /** Décalage de quelques pixels toutes les 5 min (écran allumé en permanence). */
@@ -68,6 +74,22 @@ export async function sendCommand(auth: Auth, room: string, command: RemoteActio
         body: JSON.stringify(auth.kind === "admin" ? { ...command, room } : command),
     });
     if (!response.ok) throw new HttpError(response.status, `HTTP ${response.status}`);
+}
+
+/** Ambiance de cet écran, par son rang (le serveur connaît la liste) ; refusé dans l'aperçu. */
+export async function sendScene(auth: Auth, order: SceneOrder): Promise<void> {
+    const response = await fetch(`${API_URL}/api/ambient/scene`, {
+        method: "POST",
+        headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+        body: JSON.stringify(order),
+    });
+    if (!response.ok) {
+        const detail = await response
+            .json()
+            .then((body: { detail?: unknown }) => (typeof body.detail === "string" ? body.detail : ""))
+            .catch(() => "");
+        throw new HttpError(response.status, detail || `HTTP ${response.status}`);
+    }
 }
 
 /** « Ce soir » : lance un titre proposé sur la TV de la pièce (le serveur vérifie qu'il est proposé). */

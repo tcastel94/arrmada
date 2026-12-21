@@ -2,13 +2,19 @@
 
 Entre deux films, l'écran d'appoint n'affiche plus seulement l'heure : il
 aide à choisir quoi regarder, et lance le titre sur la TV de SA pièce d'un
-simple toucher. Trois rangées, sans doublon :
+simple toucher. Cinq rangées, sans doublon :
 
   - **Reprendre** : films et épisodes commencés (vu partagé « Famille »,
     celui des TV), le plus récent d'abord ;
   - **Ma liste** : les titres de la liste « À voir » du profil Famille déjà
     sur le NAS ;
-  - **Nouveaux films** : films arrivés ces 14 derniers jours, pas encore vus.
+  - **Nouveaux films** : films arrivés ces 14 derniers jours, pas encore vus ;
+  - **En famille** : films du genre « Famille » pas encore vus, un tirage
+    différent chaque jour (sinon toujours les mêmes huit) ;
+  - **Suggestions** : films et séries de la médiathèque jamais commencés,
+    choisis d'après les genres déjà regardés et la note, renouvelés chaque
+    jour. Une série n'y est que si sa saison 1 est complète : elle se lance
+    alors à S01E01.
 
 Chaque vignette porte sa demande de lecture (`play`), au format de « Lire
 sur la TV » (watch_summary.play_request). Une série de « Ma liste » jamais
@@ -20,11 +26,18 @@ Le calcul est une fonction pure (`build`) : testable sans base ni *arr.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Any
 
 MAX_PER_ROW = 8
 FRESH_DAYS = 14  # « Nouveaux films » : arrivés depuis moins de deux semaines
+# Genre de Radarr (TMDB, en anglais). « Animation » seul ne suffit pas : il
+# compte aussi des films pour adultes.
+FAMILY_GENRES = {"family", "familial", "famille"}
+MAX_SUGGESTIONS = 12  # moitié films, moitié séries quand il y a de quoi
+SERIES_LIKED = 3  # épisodes vus à partir desquels une série compte dans les goûts
 
 
 def _web(value: Any) -> str:
@@ -89,13 +102,115 @@ def _resume_row(row: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _movie_tile(item: dict[str, Any]) -> dict[str, Any]:
+    """Film de la médiathèque, jamais commencé → vignette qui le lance du début."""
+    title = str(item.get("title") or "")
+    return {
+        "kind": "movie",
+        "title": title,
+        "subtitle": str(item.get("year") or ""),
+        "poster": _web(item.get("poster_url")),
+        "fanart": _web(item.get("fanart_url")),
+        "progress": None,
+        "play": _movie_play(item["tmdb_id"], title, False),
+    }
+
+
+def _draw(day: str, item: dict[str, Any]) -> float:
+    """Tirage du jour entre 0 et 1 : le même toute la journée, un autre demain."""
+    digest = sha256(f"{day}:{item['tmdb_id']}".encode()).digest()
+    return int.from_bytes(digest[:4], "big") / 2**32
+
+
+def _genres(item: dict[str, Any]) -> set[str]:
+    return {str(g).lower() for g in item.get("genres") or []}
+
+
+def _tastes(
+    library: list[dict[str, Any]], movies: dict[str, Any], series: dict[str, Any]
+) -> dict[str, float]:
+    """Genres regardés par la famille → poids de 0 à 1 (1 : le plus regardé)."""
+    counts: Counter[str] = Counter()
+    for item in library:
+        ext = str(item.get("tmdb_id") or "")
+        if item.get("type") == "movie":
+            liked = bool((movies.get(ext) or {}).get("watched"))
+        else:
+            liked = int((series.get(ext) or {}).get("watched_episodes") or 0) >= SERIES_LIKED
+        if liked:
+            counts.update(_genres(item))
+    top = max(counts.values(), default=0)
+    return {genre: n / top for genre, n in counts.items()} if top else {}
+
+
+def _suggestions(
+    library: list[dict[str, Any]],
+    movies: dict[str, Any],
+    series: dict[str, Any],
+    seen: set[str],
+    day: str,
+) -> list[dict[str, Any]]:
+    """Films et séries jamais commencés, en alternance, au goût de la famille."""
+    tastes = _tastes(library, movies, series)
+
+    def score(item: dict[str, Any]) -> float:
+        genres = _genres(item)
+        taste = sum(tastes.get(g, 0.0) for g in genres) / len(genres) if genres else 0.0
+        rating = item.get("rating")
+        note = float(rating) / 10 if isinstance(rating, int | float) else 0.5
+        # Le tirage pèse autant que le goût : sinon toujours les mêmes titres
+        return taste + 0.5 * note + _draw(day, item)
+
+    films: list[dict[str, Any]] = []
+    shows: list[dict[str, Any]] = []
+    for item in library:
+        ext, kind = str(item.get("tmdb_id") or ""), item.get("type")
+        if not ext or not item.get("has_file") or f"{kind}:{ext}" in seen:
+            continue
+        if kind == "movie":
+            state = movies.get(ext) or {}
+            if not state.get("watched") and not state.get("position"):
+                films.append(item)
+        elif kind == "series" and item.get("first_season_complete") and ext not in series:
+            shows.append(item)
+    films.sort(key=score, reverse=True)
+    shows.sort(key=score, reverse=True)
+
+    # Moitié-moitié ; quand l'un des deux manque, l'autre prend la place
+    half = MAX_SUGGESTIONS // 2
+    n_shows = min(len(shows), max(half, MAX_SUGGESTIONS - len(films)))
+    films, shows = films[: MAX_SUGGESTIONS - n_shows], shows[:n_shows]
+    tiles = []
+    for i in range(max(len(films), len(shows))):
+        if i < len(films):
+            tiles.append(_movie_tile(films[i]))
+        if i < len(shows):
+            tiles.append(_series_tile(shows[i]))
+    return tiles
+
+
+def _series_tile(item: dict[str, Any]) -> dict[str, Any]:
+    """Série jamais commencée, saison 1 complète → vignette qui lance S01E01."""
+    title = str(item.get("title") or "")
+    play = {**_episode_play(item["tmdb_id"], 1, 1, title), "resume": False}
+    return {
+        "kind": "series",
+        "title": title,
+        "subtitle": "Série",
+        "poster": _web(item.get("poster_url")),
+        "fanart": _web(item.get("fanart_url")),
+        "progress": None,
+        "play": play,
+    }
+
+
 def build(
     summary: dict[str, Any],
     library: list[dict[str, Any]],
     watchlist: list[dict[str, Any]],
     now: datetime,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Vu partagé (`watch_summary.summarize`) + médiathèque + liste Famille → 3 rangées."""
+    """Vu partagé (`watch_summary.summarize`) + médiathèque + liste Famille → 5 rangées."""
     seen: set[str] = set()  # « movie:<tmdb> » / « series:<tvdb> » déjà proposés
 
     resume: list[dict[str, Any]] = []
@@ -162,19 +277,31 @@ def build(
             continue
         candidates.append((added, item))
     candidates.sort(key=lambda pair: pair[0], reverse=True)
-    fresh = [
-        {
-            "kind": "movie",
-            "title": str(item.get("title") or ""),
-            "subtitle": str(item.get("year") or ""),
-            "poster": _web(item.get("poster_url")),
-            "fanart": _web(item.get("fanart_url")),
-            "progress": None,
-            "play": _movie_play(item["tmdb_id"], str(item.get("title") or ""), False),
-        }
-        for _added, item in candidates[:MAX_PER_ROW]
-    ]
-    return {"resume": resume, "watchlist": mine, "fresh": fresh}
+    fresh = [_movie_tile(item) for _added, item in candidates[:MAX_PER_ROW]]
+    seen.update(f"movie:{item['tmdb_id']}" for _added, item in candidates[:MAX_PER_ROW])
+
+    family = []
+    for item in library or []:
+        if item.get("type") != "movie" or not item.get("has_file") or not item.get("tmdb_id"):
+            continue
+        state = movies.get(str(item["tmdb_id"])) or {}
+        if (
+            _genres(item) & FAMILY_GENRES
+            and f"movie:{item['tmdb_id']}" not in seen
+            and not state.get("watched")
+            and not state.get("position")
+        ):
+            family.append(item)
+    day = now.date().isoformat()
+    family.sort(key=lambda item: _draw(day, item))
+    seen.update(f"movie:{item['tmdb_id']}" for item in family[:MAX_PER_ROW])
+    return {
+        "resume": resume,
+        "watchlist": mine,
+        "fresh": fresh,
+        "family": [_movie_tile(item) for item in family[:MAX_PER_ROW]],
+        "suggestions": _suggestions(library or [], movies, series, seen, day),
+    }
 
 
 def offered(tonight: dict[str, list[dict[str, Any]]]) -> set[tuple[str, str, int, int]]:

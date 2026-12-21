@@ -37,6 +37,7 @@ from app.services import (
     ambient_tonight,
     homeassistant,
     library_hints,
+    screen_decor,
     screen_layout,
     watch_summary,
     watch_sync,
@@ -257,7 +258,7 @@ async def _tonight(db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
         return await cache.get_or_set("ambient:tonight", _fetch, ttl_seconds=60)
     except Exception as exc:
         logger.debug("[Ambient] ce soir : %s", exc)
-        return {"resume": [], "watchlist": [], "fresh": []}
+        return {"resume": [], "watchlist": [], "fresh": [], "family": [], "suggestions": []}
 
 
 @router.get("")
@@ -307,14 +308,27 @@ async def _layout_and_home(db: AsyncSession, user: dict) -> dict[str, Any]:
     used = layout.used_widgets()
     want_weather = "weather" in used and bool(layout.weather_entity)
     want_home = "home" in used and bool(layout.home_entities)
-    data: dict[str, Any] = {"weather": None, "home": None, "home_error": None}
-    if want_weather or want_home:
-        key = f"ambient:ha:{layout.weather_entity}:{','.join(layout.home_entities)}:{want_weather}:{want_home}"
+    want_decor = layout.decor.kind != "classic"
+    data: dict[str, Any] = {"weather": None, "home": None, "home_error": None, "decor": None}
+    if want_weather or want_home or want_decor:
+        # Le décor entier dans la clé : deux écrans réglés autrement ne se mélangent pas
+        key = (
+            f"ambient:ha:{layout.weather_entity}:{','.join(layout.home_entities)}"
+            f":{want_weather}:{want_home}:{layout.home_names}:{layout.decor.model_dump_json()}"
+        )
 
         async def _fetch() -> dict[str, Any]:
-            return await homeassistant.screen_data(
-                db, layout.weather_entity, layout.home_entities, want_weather, want_home
+            found = await homeassistant.screen_data(
+                db,
+                layout.weather_entity,
+                layout.home_entities,
+                want_weather,
+                want_home,
+                layout.decor,
             )
+            for item, entity in zip(found.get("home") or [], layout.home_entities, strict=False):
+                item["name"] = layout.home_names.get(entity, item["name"])
+            return found
 
         data = await cache.get_or_set(key, _fetch, ttl_seconds=20)
     return {"layout": screen_layout.public_view(layout), **data}
@@ -406,6 +420,38 @@ async def command(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     entry = await remote_queue.push(room, cleaned)
     return {"status": "ok", "id": entry["id"]}
+
+
+@router.post("/scene")
+async def scene(
+    data: dict, db: AsyncSession = Depends(get_db), user: dict = Depends(get_current_user)
+) -> dict[str, Any]:
+    """Lance une ambiance de CET écran, ou éteint sa lampe (ADR-026).
+
+    L'écran envoie le rang de l'ambiance, jamais une entité : la liste vient de
+    son réglage, fait par l'administrateur. L'aperçu de la web app n'a pas
+    d'écran, donc pas d'ambiance.
+    """
+    if user.get("role") != "device":
+        raise HTTPException(status_code=409, detail="Ambiances : depuis l'écran appairé seulement")
+    device = await db.get(Device, user["device_id"])
+    layout = screen_layout.load(device.screen_layout if device else None)
+    try:
+        service, entity_id = screen_decor.scene_order(layout.decor, data or {})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    client = await homeassistant.find_client(db)
+    if client is None:
+        raise HTTPException(status_code=409, detail="Home Assistant n'est pas configuré")
+    try:
+        await client.order(service, entity_id)
+    except Exception as exc:
+        logger.warning("[HA] ambiance refusée : %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Home Assistant ne répond pas") from exc
+    finally:
+        await client.close()
+    cache.invalidate_pattern("ambient:ha:*")  # les lampes changent au relevé suivant
+    return {"status": "ok"}
 
 
 async def _room_tv(db: AsyncSession, room: str) -> Device | None:
