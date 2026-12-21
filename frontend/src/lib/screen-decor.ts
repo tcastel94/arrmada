@@ -47,6 +47,12 @@ export interface DecorBin {
     done: boolean;
 }
 
+/** Page web du réseau local que l'écran ouvre par-dessus la maison. */
+export interface DecorPage {
+    name: string;
+    url: string;
+}
+
 /** `decor` de GET /api/ambient. */
 export interface AmbientDecor {
     kind: DecorKind;
@@ -62,6 +68,8 @@ export interface AmbientDecor {
     /** Noms des ambiances ; la tablette lance la n-ième, jamais une entité. */
     scenes: string[];
     can_turn_off: boolean;
+    /** Absent si le serveur est plus ancien que la page */
+    page?: DecorPage | null;
 }
 
 /** Réglage complet (web app, administrateur). */
@@ -77,6 +85,8 @@ export interface DecorSettings {
     holidays: string | null;
     scenes: { name: string; entity: string }[];
     scene_light: string | null;
+    /** Absent d'un réglage enregistré avant cette option */
+    page?: DecorPage | null;
 }
 
 export const EMPTY_DECOR: DecorSettings = {
@@ -91,6 +101,7 @@ export const EMPTY_DECOR: DecorSettings = {
     holidays: null,
     scenes: [],
     scene_light: null,
+    page: null,
 };
 
 export type SceneOrder = { scene: number } | { off: true };

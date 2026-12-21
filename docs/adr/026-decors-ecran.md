@@ -51,6 +51,14 @@ ambiances lumineuses à portée de main. Fallait-il deux applis ?
    tirage du jour. Une série n'est proposée que si sa saison 1 est complète,
    pour que « Lancer » marche à coup sûr.
 
+8. **Page intégrée** (`decor.page`, décor Maison) : une adresse `http(s)`
+   ouverte dans un cadre isolé (`sandbox`), chargé seulement quand on l'ouvre.
+   ArrMada ne la contacte pas et ne partage rien avec elle. Un cadre ne laisse
+   pas passer les touchers : la page peut signaler qu'on s'en sert avec
+   `parent.postMessage({ type: "arrmada:activity" }, "*")`, sinon elle est
+   refermée au bout de 2 minutes. Son adresse peut porter une clé : elle est
+   envoyée à ce seul écran, et lisible par les administrateurs.
+
 ## Conséquences
 
 - Si la tablette **redémarre** pendant que le serveur est éteint, la page ne

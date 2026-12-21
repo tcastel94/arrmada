@@ -104,6 +104,30 @@ test("maison : lampes, Tempo, bacs et alarme, sans rien qui dépasse", async ({ 
     expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test("page intégrée : s'ouvre au toucher, se ferme à la main ou faute d'activité", async ({ page }) => {
+    const url = "http://plan.test/plan#cle=essai";
+    await page.route("http://plan.test/**", (route) =>
+        route.fulfill({ contentType: "text/html; charset=utf-8", body: `<button onclick="parent.postMessage({ type: 'arrmada:activity' }, '*')">Véranda</button>` }),
+    );
+    await openScreen(page, () => ambient({ ...DECOR, page: { name: "Plan", url } }));
+    const plan = page.getByRole("dialog", { name: "Plan" });
+    await expect(page.locator("iframe")).toHaveCount(0); // rien n'est chargé tant qu'on n'ouvre pas
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+    await expect(plan.locator("iframe")).toHaveAttribute("src", url);
+    await plan.getByRole("button", { name: "Fermer" }).click();
+    await expect(plan).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+    await page.clock.fastForward(100_000);
+    // La page dit qu'on la touche : le compte à rebours repart
+    await plan.frameLocator("iframe").getByRole("button", { name: "Véranda" }).click();
+    await page.waitForTimeout(300);
+    await page.clock.fastForward(100_000);
+    await expect(plan).toBeVisible();
+    await page.clock.fastForward(130_000);
+    await expect(plan).toHaveCount(0);
+});
+
 test("rangée courte : complétée par des suggestions, une série part au premier épisode", async ({ page }) => {
     await openScreen(page, () => ambient(DECOR));
     await page.getByRole("button", { name: "Ma liste" }).click();

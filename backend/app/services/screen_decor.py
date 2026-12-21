@@ -17,12 +17,18 @@ d'entité : elle ne peut donc rien demander d'autre à Home Assistant.
 Une ampoule injoignable (interrupteur mural coupé) est « unavailable », pas
 « off » : la nuance est gardée jusqu'à l'écran, sinon on croirait la lampe
 éteinte et l'ambiance sans effet inexpliqué.
+
+LA PAGE INTÉGRÉE
+Une adresse du réseau local que l'écran ouvre par-dessus son affichage (plan de
+la maison, Grafana…). Elle peut contenir une clé d'accès : seul l'écran qui la
+porte la reçoit, et ArrMada ne la contacte jamais.
 """
 
 from __future__ import annotations
 
 from datetime import date
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -124,6 +130,25 @@ class DecorScene(BaseModel):
         return found
 
 
+class DecorPage(BaseModel):
+    """Page web que l'écran ouvre par-dessus la maison."""
+
+    name: str = Field(min_length=1, max_length=30)
+    url: str = Field(max_length=500)
+
+    @field_validator("url")
+    @classmethod
+    def _http(cls, value: str) -> str:
+        value = value.strip()
+        parts = urlsplit(value)
+        # « javascript: » ou « file: » s'exécuteraient avec les droits de l'écran
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("Adresse attendue : http://… ou https://…")
+        if parts.username or parts.password:
+            raise ValueError("Pas d'identifiants dans l'adresse")
+        return value
+
+
 class Decor(BaseModel):
     """Décor complet d'un écran ; tout est facultatif."""
 
@@ -139,6 +164,7 @@ class Decor(BaseModel):
     scenes: list[DecorScene] = Field(default_factory=list, max_length=6)
     # Lampe éteinte par le bouton « Éteindre »
     scene_light: str | None = None
+    page: DecorPage | None = None
 
     @field_validator("lights")
     @classmethod
@@ -259,6 +285,7 @@ def decor_view(
         "school": [{"name": row.name, "value": read(row.entity)} for row in decor.school],
         "scenes": [scene.name for scene in decor.scenes],
         "can_turn_off": decor.scene_light is not None,
+        "page": decor.page.model_dump() if decor.page else None,
     }
 
 
