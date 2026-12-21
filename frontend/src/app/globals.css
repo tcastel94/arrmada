@@ -362,6 +362,23 @@
   }
 }
 
+/* Décor de l'écran d'appoint (ADR-026) : seulement transform et opacity, sur des
+   calques à part (will-change), pour ne rien redessiner sur une tablette
+   allumée toute la journée. Le calque de pluie fait deux fois la hauteur : il
+   glisse d'une moitié puis recommence, sans raccord visible. */
+@keyframes decor-glisse {
+  from { transform: translateY(0); }
+  to { transform: translateY(50%); }
+}
+@keyframes decor-scintille {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.decor-pluie { animation: decor-glisse 1.1s linear infinite; will-change: transform; }
+.decor-neige { animation: decor-glisse 14s linear infinite; will-change: transform; }
+.decor-scintille { animation: decor-scintille 3.6s ease-in-out infinite; will-change: opacity; }
+.decor-scintille-2 { animation-delay: -1.8s; }
+
 /* Accessibilité : on coupe les animations si l'OS le demande
    (Réglages iPhone › Accessibilité › Réduire les animations). */
 @media (prefers-reduced-motion: reduce) {

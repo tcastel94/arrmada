@@ -21,6 +21,7 @@ export function SessionView({
     amp,
     onCommand,
     loadPerson,
+    extra,
 }: {
     playing: AmbientPlaying;
     now: Date;
@@ -28,6 +29,8 @@ export function SessionView({
     amp: Ambient["amp"];
     onCommand: (command: RemoteAction) => Promise<void>;
     loadPerson: (id: number) => Promise<PersonFilmography>;
+    /** Bouton en plus dans le bandeau du haut (ambiances de la pièce) */
+    extra?: React.ReactNode;
 }) {
     const session = sessionAt(playing, now.getTime(), offset);
     // Feuille ouverte (sous-titres, son, fiche, volume) : ici, car le volume
@@ -71,8 +74,8 @@ export function SessionView({
                 {/* Bandeau : état de la lecture, volume de l'ampli, heure */}
                 <div className="flex items-center justify-between" style={{ gap: u(3) }}>
                     <p
-                        className={cn("flex items-center font-medium uppercase", session.paused ? "text-amber-300" : "text-slate-400")}
-                        style={{ fontSize: u(3.4), gap: u(1.2), letterSpacing: "0.14em" }}
+                        className={cn("flex shrink-0 items-center whitespace-nowrap font-medium uppercase", session.paused ? "text-amber-300" : "text-slate-400")}
+                        style={{ fontSize: u(extra ? 2.6 : 3.4), gap: u(1.2), letterSpacing: extra ? "0.08em" : "0.14em" }}
                     >
                         {session.paused ? (
                             <Pause style={{ width: u(3.4), height: u(3.4) }} />
@@ -81,13 +84,14 @@ export function SessionView({
                         )}
                         {status}
                     </p>
-                    <div className="flex items-center tabular-nums" style={{ gap: u(3.5) }}>
+                    <div className="flex items-center tabular-nums" style={{ gap: u(extra ? 1.5 : 3.5) }}>
+                        {extra}
                         {amp?.power === "on" && (
                             // Toucher le volume : réglage de l'ampli de la pièce
                             <button
                                 type="button"
                                 onClick={() => setSheet("volume")}
-                                className="flex items-center rounded-full text-slate-300 transition-colors hover:bg-white/[0.08] active:scale-95"
+                                className="flex shrink-0 items-center whitespace-nowrap rounded-full text-slate-300 transition-colors hover:bg-white/[0.08] active:scale-95"
                                 style={{ fontSize: u(3.8), gap: u(1), padding: `${u(0.8)} ${u(2)}`, background: "rgba(255,255,255,0.05)" }}
                                 aria-label="Régler le volume"
                             >
@@ -99,7 +103,7 @@ export function SessionView({
                                 {amp.volume_pct ?? "—"} %
                             </button>
                         )}
-                        <span className="leading-none text-slate-200" style={{ fontSize: u(6.5) }}>
+                        <span className="shrink-0 leading-none text-slate-200" style={{ fontSize: u(extra ? 5.6 : 6.5) }}>
                             {hhmm(now)}
                         </span>
                     </div>

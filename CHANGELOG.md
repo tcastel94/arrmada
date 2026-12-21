@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran d'appoint : un décor par pièce, et des suggestions de la bibliothèque
+
+#### Added
+- **Deux décors** au choix pour chaque écran (Réglages › Kodi › Appareils › l'écran › « Affichage au repos »). L'affichage sobre d'avant reste celui par défaut
+  - **Maison** : la maison dessinée suit l'heure, la météo et les vraies lampes (une fenêtre par pièce), avec la couleur Tempo du lendemain, les bacs à sortir et l'alarme en pastilles
+  - **Salle obscure** : « Ce soir » projeté sur la toile, les spots de la salle, les ambiances (scènes Home Assistant), le volume et un bouton « Écran noir ». Pendant un film, les ambiances restent à portée dans le bandeau
+- **Suggestions** : 12 films et séries de la bibliothèque, jamais commencés, choisis d'après les genres déjà regardés et la note, renouvelés chaque jour. Une série part au premier épisode (sa saison 1 est complète). Dans le décor Maison, « À la une » les montre d'office à côté des titres à reprendre
+- **En famille** : films du genre « Famille » pas encore vus, un tirage par jour
+- Widgets **Électricité** (Tempo) et **École**, météo heure par heure le matin, nom court par capteur
+- **Serveur éteint** : l'écran garde le dessin, l'heure et la couleur Tempo, dit que le serveur ne répond plus et retire ce qui a pu changer (alarme, lampes, bacs, films)
+
+#### Sécurité
+- `POST /api/ambient/scene` : la tablette lance une ambiance par son rang dans la liste choisie par l'administrateur, jamais une entité. ArrMada n'envoie que deux ordres à Home Assistant : `scene.turn_on` et `light.turn_off` (ADR-026)
+
 ### Gardien des sous-titres : il ne passait jamais sur PostgreSQL
 
 #### Fixed

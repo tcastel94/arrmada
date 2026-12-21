@@ -6,10 +6,14 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence } from "framer-motion";
-import { activeWidgets, hhmm, longDay, type Ambient, type AmbientDownloadDetail, type AmbientPlay, type AmbientUpcoming, type WidgetKey } from "@/lib/ambient";
+import { activeWidgets, hhmm, longDay, type Ambient, type AmbientDownloadDetail, type AmbientPlay, type AmbientUpcoming, type RemoteAction, type WidgetKey } from "@/lib/ambient";
+import { litRooms, tempoToday, tempoTomorrow } from "@/lib/screen-decor";
 import { u } from "../_lib/units";
-import { TonightShelf } from "./tonight";
-import { AmpPanel, DownloadsPanel, HomePanel, UpcomingPanel, WeatherPanel } from "./rest-panels";
+import { TonightShelf, hasTonightTiles } from "./tonight";
+import { AmpPanel, DownloadsPanel, HomePanel, SchoolPanel, TempoPanel, UpcomingPanel, WeatherPanel } from "./rest-panels";
+import { RestHouse } from "./rest-house";
+import { RestCinema } from "./rest-cinema";
+import type { SceneHandler } from "./scenes";
 import { DownloadSheet, UpcomingSheet } from "./detail-sheets";
 
 /* ── Au repos ────────────────────────────────────────────────── */
@@ -23,12 +27,25 @@ type RestSheet = { kind: "upcoming"; item: AmbientUpcoming } | { kind: "download
 export function RestView({
     now,
     data,
+    dataAt,
+    offline,
     onPlay,
+    onScene,
+    onCommand,
+    onBlank,
     loadDownload,
 }: {
     now: Date;
     data?: Ambient;
+    /** Heure de la dernière réponse du serveur (ms) */
+    dataAt: number;
+    /** Serveur muet depuis un moment (éteint, réseau) */
+    offline: boolean;
     onPlay: PlayHandler;
+    onScene: SceneHandler;
+    onCommand: (command: RemoteAction) => Promise<void>;
+    /** Met l'écran au noir (décor « Salle obscure ») */
+    onBlank: () => void;
     loadDownload: (key: string) => Promise<AmbientDownloadDetail>;
 }) {
     const [sheet, setSheet] = useState<RestSheet>(null);
@@ -39,7 +56,8 @@ export function RestView({
     const widgets = activeWidgets(data?.layout, now);
     const shows = (key: WidgetKey) => widgets.includes(key);
     const tonight = shows("tonight") ? (data?.tonight ?? null) : null;
-    const hasTonight = !!tonight && (tonight.resume.length > 0 || tonight.watchlist.length > 0 || tonight.fresh.length > 0);
+    const hasTonight = !!tonight && hasTonightTiles(tonight);
+    const decor = data?.decor && data.decor.kind !== "classic" ? data.decor : null;
     // Panneaux du bas, dans l'ordre choisi ; un panneau sans rien à montrer est omis
     const panels = !data
         ? []
@@ -49,7 +67,8 @@ export function RestView({
                   (key === "downloads" && data.downloads.length > 0) ||
                   (key === "amp" && !!amp) ||
                   key === "weather" ||
-                  key === "home",
+                  key === "home" ||
+                  ((key === "tempo" || key === "school") && !!decor),
           );
     const hasPanels = panels.length > 0;
     // « dans le salon » / « dans la salle de cinéma »
@@ -69,6 +88,76 @@ export function RestView({
                     {longDay(now)}
                 </p>
             </div>
+        );
+    }
+
+    const panel = (key: WidgetKey, wide = false) =>
+        !data ? null : key === "upcoming" ? (
+            <UpcomingPanel key={key} upcoming={data.upcoming} now={now} onOpen={(item) => setSheet({ kind: "upcoming", item })} />
+        ) : key === "downloads" ? (
+            <DownloadsPanel key={key} downloads={data.downloads} onOpen={(k, title) => setSheet({ kind: "download", key: k, title })} />
+        ) : key === "amp" && amp ? (
+            <AmpPanel key={key} amp={amp} />
+        ) : key === "weather" ? (
+            <WeatherPanel key={key} weather={data.weather} error={data.home_error} wide={wide} now={now} />
+        ) : key === "home" ? (
+            <HomePanel key={key} items={data.home} error={data.home_error} lights={decor && litRooms(decor.lights)} />
+        ) : key === "tempo" && decor ? (
+            <TempoPanel key={key} today={tempoToday(decor, now, dataAt)} tomorrow={tempoTomorrow(decor, now, dataAt)} />
+        ) : key === "school" && decor ? (
+            <SchoolPanel key={key} holidays={decor.holidays} rows={decor.school} />
+        ) : null;
+
+    // Fiches au toucher : portail vers <body> (la page est décalée par l'anti-marquage)
+    const sheets = createPortal(
+        <AnimatePresence>
+            {sheet?.kind === "upcoming" && <UpcomingSheet key="up" item={sheet.item} now={now} onClose={() => setSheet(null)} />}
+            {sheet?.kind === "download" && (
+                <DownloadSheet key={`dl-${sheet.key}`} downloadKey={sheet.key} title={sheet.title} load={loadDownload} onClose={() => setSheet(null)} />
+            )}
+        </AnimatePresence>,
+        document.body,
+    );
+
+    // Décors (ADR-026). Serveur éteint : ni films ni capteurs (on ne peut plus
+    // rien lancer ni rien affirmer), seulement ce qui reste vrai.
+    if (decor && data) {
+        const shelf = !offline && tonight && hasTonight;
+        if (decor.kind === "cinema") {
+            return (
+                <>
+                    <RestCinema
+                        now={now}
+                        offline={offline}
+                        decor={decor}
+                        data={data}
+                        tonight={shelf && <TonightShelf tonight={tonight} inRoom={inRoom} onPlay={onPlay} compact heading={false} tileWidth={20} accent="#E0A15C" />}
+                        onScene={onScene}
+                        onCommand={onCommand}
+                        onBlank={onBlank}
+                    />
+                    {sheets}
+                </>
+            );
+        }
+        const shown = offline ? panels.filter((key) => key === "tempo" || key === "school") : panels;
+        // Sans « Ce soir » : deux rangées à partir de quatre panneaux, les deux premiers en grand
+        const split = !shelf && shown.length >= 4;
+        const rows = split ? [shown.slice(0, 2), shown.slice(2)] : shown.length > 0 ? [shown] : [];
+        return (
+            <>
+                <RestHouse
+                    now={now}
+                    dataAt={dataAt}
+                    offline={offline}
+                    decor={decor}
+                    weather={data.weather}
+                    showClock={shows("clock")}
+                    tonight={shelf && <TonightShelf tonight={tonight} inRoom={inRoom} onPlay={onPlay} compact tileWidth={18} />}
+                    rows={rows.map((keys, i) => keys.map((key) => panel(key, split && i === 0)))}
+                />
+                {sheets}
+            </>
         );
     }
 
@@ -116,32 +205,11 @@ export function RestView({
             {data && hasPanels && (
                 // min-h-0 : la rangée des panneaux peut rétrécir, l'horloge et « Ce soir » non
                 <div className="flex portrait:flex-col landscape:min-h-0" style={{ gap: u(3) }}>
-                    {panels.map((key) =>
-                        key === "upcoming" ? (
-                            <UpcomingPanel key={key} upcoming={data.upcoming} now={now} onOpen={(item) => setSheet({ kind: "upcoming", item })} />
-                        ) : key === "downloads" ? (
-                            <DownloadsPanel key={key} downloads={data.downloads} onOpen={(k, title) => setSheet({ kind: "download", key: k, title })} />
-                        ) : key === "amp" && amp ? (
-                            <AmpPanel key={key} amp={amp} />
-                        ) : key === "weather" ? (
-                            <WeatherPanel key={key} weather={data.weather} error={data.home_error} />
-                        ) : key === "home" ? (
-                            <HomePanel key={key} items={data.home} error={data.home_error} />
-                        ) : null,
-                    )}
+                    {panels.map((key) => panel(key))}
                 </div>
             )}
 
-            {/* Fiches au toucher : portail vers <body> (la page est décalée par l'anti-marquage) */}
-            {createPortal(
-                <AnimatePresence>
-                    {sheet?.kind === "upcoming" && <UpcomingSheet key="up" item={sheet.item} now={now} onClose={() => setSheet(null)} />}
-                    {sheet?.kind === "download" && (
-                        <DownloadSheet key={`dl-${sheet.key}`} downloadKey={sheet.key} title={sheet.title} load={loadDownload} onClose={() => setSheet(null)} />
-                    )}
-                </AnimatePresence>,
-                document.body,
-            )}
+            {sheets}
         </div>
     );
 }

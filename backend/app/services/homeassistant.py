@@ -1,4 +1,4 @@
-"""Home Assistant, en LECTURE SEULE : météo et quelques entités pour la tablette.
+"""Home Assistant : météo, entités et décor des écrans d'appoint (lecture, sauf ambiances).
 
 Home Assistant s'ajoute comme les autres services (Réglages → Services) :
 son adresse (http://192.168.x.x:8123) et un jeton d'accès longue durée
@@ -15,9 +15,13 @@ CE QU'ARRMADA FAIT AVEC CE JETON, ET RIEN D'AUTRE
                          prévisions de l'entité météo. C'est un « service »
                          au sens de HA, mais il ne fait que RÉPONDRE : aucun
                          état n'est modifié, rien n'est allumé ni éteint.
-Aucune autre route n'est appelée : pas d'allumage, pas d'alarme, pas de
-scène. La tablette, elle, ne parle jamais à HA : elle reçoit des valeurs déjà
-mises en forme par le serveur, et seulement celles des entités choisies.
+  - POST /api/services/scene/turn_on et /light/turn_off
+                         SEULES ÉCRITURES (ADR-026) : les ambiances et la lampe
+                         choisies par l'administrateur pour un écran, quand on
+                         les touche sur cet écran. Aucune par défaut.
+Aucune autre route n'est appelée : pas d'alarme, pas de serrure. La tablette,
+elle, ne parle jamais à HA : elle reçoit des valeurs déjà mises en forme par
+le serveur, et seulement celles des entités choisies.
 
 PIÈGE : un jeton longue durée a les droits de l'utilisateur HA qui l'a créé.
 Le mieux est un utilisateur HA dédié, non administrateur (« arrmada »), pour
@@ -28,7 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import httpx
@@ -36,6 +40,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.arr_client import ArrBaseClient, HealthStatus
+from app.services.screen_decor import Decor, decor_view
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -62,6 +67,9 @@ CONDITIONS: dict[str, tuple[str, str]] = {
 }
 
 UNAVAILABLE = ("unavailable", "unknown", "none", "")
+
+# Seuls services de HA qu'un écran peut déclencher (voir screen_decor.scene_order)
+ORDERS = ("scene/turn_on", "light/turn_off")
 
 
 class HomeAssistantClient(ArrBaseClient):
@@ -122,12 +130,19 @@ class HomeAssistantClient(ArrBaseClient):
             raise
         return data if isinstance(data, dict) else None
 
-    async def daily_forecast(self, entity_id: str) -> list[dict[str, Any]]:
-        """Prévisions par jour (HA 2023.9+). Lecture seule : aucun état modifié."""
+    async def order(self, service: str, entity_id: str) -> None:
+        """Lance une ambiance ou éteint une lampe ; tout autre service est refusé ici."""
+        if service not in ORDERS:
+            raise ValueError(f"Service Home Assistant non permis : {service}")
+        resp = await self.client.post(f"/api/services/{service}", json={"entity_id": entity_id})
+        resp.raise_for_status()
+
+    async def forecast(self, entity_id: str, kind: str = "daily") -> list[dict[str, Any]]:
+        """Prévisions par jour ou par heure (HA 2023.9+). Aucun état modifié."""
         resp = await self.client.post(
             "/api/services/weather/get_forecasts",
             params={"return_response": ""},
-            json={"entity_id": entity_id, "type": "daily"},
+            json={"entity_id": entity_id, "type": kind},
         )
         resp.raise_for_status()
         body = resp.json()
@@ -179,9 +194,11 @@ def _short(value: float | None) -> str:
 
 
 def weather_view(
-    state: dict[str, Any] | None, forecast: list[dict[str, Any]]
+    state: dict[str, Any] | None,
+    forecast: list[dict[str, Any]],
+    hourly: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """Météo du moment et des 3 prochains jours, au format de la tablette."""
+    """Météo du moment, des prochaines heures et des 3 prochains jours."""
     if not state or str(state.get("state", "")).lower() in UNAVAILABLE:
         return None
     attrs = state.get("attributes") or {}
@@ -204,6 +221,16 @@ def weather_view(
                 "rain": _number(item.get("precipitation_probability")),
             }
         )
+    hours = [
+        {
+            # Heure telle quelle (avec son décalage) : la tablette la met à l'heure locale
+            "at": str(item["datetime"]),
+            "icon": CONDITIONS.get(str(item.get("condition")), ("", "cloud"))[1],
+            "temperature": _number(item.get("temperature")),
+        }
+        for item in (hourly or [])[:24]
+        if item.get("datetime")
+    ]
     return {
         "name": str(attrs.get("friendly_name") or ""),
         "condition": label,
@@ -214,6 +241,7 @@ def weather_view(
         "wind": _number(attrs.get("wind_speed")),
         "wind_unit": str(attrs.get("wind_speed_unit") or "km/h"),
         "days": days,
+        "hours": hours,
     }
 
 
@@ -360,14 +388,23 @@ async def screen_data(
     home_entities: list[str],
     want_weather: bool,
     want_home: bool,
+    decor: Decor | None = None,
 ) -> dict[str, Any]:
-    """Météo et entités d'une tablette. Panne de HA → None, le reste de l'écran vit.
+    """Météo, entités et décor d'une tablette. Panne de HA → None, le reste de l'écran vit.
 
     Les erreurs sont journalisées sans le jeton (httpx ne le met pas dans ses
     messages : seule l'adresse y figure).
     """
-    out: dict[str, Any] = {"weather": None, "home": None, "home_error": None}
-    if not (want_weather and weather_entity) and not (want_home and home_entities):
+    out: dict[str, Any] = {"weather": None, "home": None, "home_error": None, "decor": None}
+    want_decor = decor is not None and decor.kind != "classic"
+    if want_decor:
+        # Sans HA, l'écran garde son dessin : lampes « injoignables », rien d'inventé
+        out["decor"] = decor_view(decor, {}, date.today())
+    if (
+        not (want_weather and weather_entity)
+        and not (want_home and home_entities)
+        and not (want_decor and decor.entities())
+    ):
         return out
     client = await find_client(db)
     if client is None:
@@ -377,15 +414,25 @@ async def screen_data(
         if want_weather and weather_entity:
             try:
                 state, forecast = await asyncio.gather(
-                    client.state(weather_entity), client.daily_forecast(weather_entity)
+                    client.state(weather_entity), client.forecast(weather_entity)
                 )
             except httpx.HTTPStatusError:
                 # Prévisions refusées (HA ancien) : la météo du moment suffit
                 state, forecast = await client.state(weather_entity), []
-            out["weather"] = weather_view(state, forecast)
+            hourly: list[dict[str, Any]] = []
+            if want_decor:
+                try:
+                    hourly = await client.forecast(weather_entity, "hourly")
+                except httpx.HTTPStatusError:
+                    hourly = []  # toutes les météos ne donnent pas l'heure par heure
+            out["weather"] = weather_view(state, forecast, hourly)
         if want_home and home_entities:
             states = await asyncio.gather(*(client.state(e) for e in home_entities))
             out["home"] = [entity_view(e, s) for e, s in zip(home_entities, states, strict=True)]
+        if want_decor and decor.entities():
+            wanted = decor.entities()
+            found = await asyncio.gather(*(client.state(e) for e in wanted))
+            out["decor"] = decor_view(decor, dict(zip(wanted, found, strict=True)), date.today())
     except Exception as exc:
         logger.warning("[HA] lecture impossible : %s", type(exc).__name__)
         out["home_error"] = "Home Assistant ne répond pas"

@@ -241,7 +241,7 @@ async def test_layout_is_saved_and_sent_without_entity_ids(
     assert saved.status_code == 200, saved.text
     assert saved.json()["screen_layout"]["home_entities"] == ["sensor.temperature_salon"]
 
-    async def screen_data(_db, weather, home, want_weather, want_home):
+    async def screen_data(_db, weather, home, want_weather, want_home, _decor):
         assert (weather, home, want_weather, want_home) == (
             "weather.maison",
             ["sensor.temperature_salon"],

@@ -9,11 +9,13 @@ import { AnimatePresence, motion } from "framer-motion";
 import { WifiOff } from "lucide-react";
 import { useSelfUpdate } from "@/lib/self-update";
 import { hasFully, hhmm, type AmbientDownloadDetail, type AmbientPlay, type PersonFilmography, type RemoteAction, type ScreenOptions } from "@/lib/ambient";
+import type { SceneOrder } from "@/lib/screen-decor";
 import { cn } from "@/lib/utils";
 import {
     AFTER_COMMAND_MS,
     AMBIENT_RETRY_DELAY_MS,
     HttpError,
+    OFFLINE_MS,
     POLL_MS,
     POLL_PLAYING_MS,
     WAKE_MS,
@@ -21,11 +23,13 @@ import {
     fetchJson,
     sendCommand,
     sendPlay,
+    sendScene,
     type Auth,
 } from "../_lib/api";
 import { useBrightness, useNow, usePixelShift, useWakeLock } from "../_lib/hooks";
 import { SessionView } from "./session-view";
 import { RestView } from "./rest-view";
+import { SceneButton } from "./scenes";
 
 export function AmbientView({
     auth,
@@ -87,12 +91,29 @@ export function AmbientView({
         [auth, room, queryClient],
     );
 
+    // Ambiance de la pièce, puis relecture : les lampes dessinées suivent les vraies
+    const onScene = useCallback(
+        async (order: SceneOrder) => {
+            await sendScene(auth, order);
+            setTimeout(() => queryClient.invalidateQueries({ queryKey: ["ambient", auth.kind, room] }), AFTER_COMMAND_MS);
+        },
+        [auth, room, queryClient],
+    );
+
     // Écart d'horloge tablette ↔ serveur, mesuré à chaque réponse
     const offset = useMemo(() => (data ? data.server_time - dataUpdatedAt / 1000 : 0), [data, dataUpdatedAt]);
 
     const now = useNow();
     const playing = data?.playing ?? null;
     const inSession = !!playing;
+    // Serveur muet depuis un moment : affichage de secours (décors, ADR-026)
+    const offline = dataUpdatedAt > 0 && now.getTime() - dataUpdatedAt > OFFLINE_MS;
+    const decor = data?.decor && data.decor.kind !== "classic" ? data.decor : null;
+    // « Écran noir » (salle obscure) : rallumé au toucher, ou au début d'un film
+    const [blank, setBlank] = useState(false);
+    useEffect(() => {
+        if (inSession) setBlank(false);
+    }, [inSession]);
 
     // Toucher l'écran : plein affichage quelques secondes
     const [awakeUntil, setAwakeUntil] = useState(0);
@@ -105,7 +126,7 @@ export function AmbientView({
 
     // Rien tant que la 1re réponse n'est pas là : recharger la page pendant
     // un film ne doit pas faire flasher l'écran à la luminosité de repos.
-    useBrightness(data ? (dimmed ? options.dim : options.rest) : null);
+    useBrightness(blank ? 0 : data ? (dimmed ? options.dim : options.rest) : null);
     useWakeLock();
     const shift = usePixelShift();
 
@@ -147,15 +168,32 @@ export function AmbientView({
                         amp={data?.amp ?? null}
                         onCommand={onCommand}
                         loadPerson={loadPerson}
+                        extra={decor && decor.scenes.length > 0 ? <SceneButton decor={decor} onScene={onScene} /> : undefined}
                     />
                 ) : (
-                    <RestView now={now} data={data} onPlay={onPlay} loadDownload={loadDownload} />
+                    <RestView
+                        now={now}
+                        data={data}
+                        dataAt={dataUpdatedAt}
+                        offline={offline}
+                        onPlay={onPlay}
+                        onScene={onScene}
+                        onCommand={onCommand}
+                        onBlank={() => setBlank(true)}
+                        loadDownload={loadDownload}
+                    />
                 )}
             </div>
 
+            {blank && (
+                // Une page ne peut pas éteindre la dalle : noir complet, rétroéclairage au minimum
+                <button type="button" aria-label="Rallumer l'écran" onClick={() => setBlank(false)} className="fixed inset-[-20px] z-50 cursor-none bg-black" />
+            )}
+
             {/* Bandeaux discrets (en bas, loin de l'heure) : hors ligne, aperçu */}
             <div className="absolute bottom-3 right-3 flex items-center gap-2 text-xs">
-                {error && !(error instanceof HttpError && error.status === 401) && (
+                {/* Avec un décor, l'écran de secours le dit déjà */}
+                {error && !(offline && decor) && !(error instanceof HttpError && error.status === 401) && (
                     <span className="flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-amber-300/80">
                         <WifiOff className="h-3.5 w-3.5" />
                         Hors ligne{data ? ` · données de ${hhmm(new Date(dataUpdatedAt))}` : ""}

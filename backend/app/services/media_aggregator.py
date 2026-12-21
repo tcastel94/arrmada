@@ -109,6 +109,16 @@ def _movie_rating(raw_ratings: Any) -> dict[str, Any]:
     return best(from_radarr(raw_ratings))
 
 
+def _first_season_complete(seasons: Any) -> bool:
+    """Toute la saison 1 est sur le disque : on peut lancer S01E01 sans vérifier."""
+    for season in seasons or []:
+        if season.get("seasonNumber") == 1:
+            stats = season.get("statistics") or {}
+            total = stats.get("totalEpisodeCount") or 0
+            return total > 0 and (stats.get("episodeFileCount") or 0) >= total
+    return False
+
+
 def _normalise_series(
     raw: dict[str, Any], service_name: str, profile_names: dict[int, str] | None = None
 ) -> dict[str, Any]:
@@ -151,6 +161,7 @@ def _normalise_series(
         "seasons": raw.get("seasonCount", 0),
         "episodes_total": stats.get("totalEpisodeCount", 0),
         "episodes_have": stats.get("episodeFileCount", 0),
+        "first_season_complete": _first_season_complete(raw.get("seasons")),
         # Dossier de la série côté Sonarr (poster.jpg, clearlogo.png…)
         "path": raw.get("path"),
     }

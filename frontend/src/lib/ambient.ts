@@ -16,6 +16,8 @@
  * reste au réglage d'Android).
  */
 
+import type { AmbientDecor, DecorSettings } from "@/lib/screen-decor";
+
 /* ── Format de GET /api/ambient ─────────────────────────────── */
 
 export interface AmbientPlaying {
@@ -246,21 +248,25 @@ export interface Ambient {
     home?: AmbientHomeItem[] | null;
     /** « Home Assistant ne répond pas »… (affiché dans le widget Maison). */
     home_error?: string | null;
+    /** Maison ou salle obscure (ADR-026) ; null : écran sans dessin. */
+    decor?: AmbientDecor | null;
 }
 
 /* ── Widgets par créneau horaire (ADR-023) ──────────────────── */
 
-export type WidgetKey = "clock" | "tonight" | "upcoming" | "downloads" | "amp" | "weather" | "home";
+export type WidgetKey = "clock" | "tonight" | "upcoming" | "downloads" | "amp" | "weather" | "home" | "tempo" | "school";
 
 /** Catalogue, dans l'ordre par défaut ; libellés de la web app. */
 export const WIDGETS: { key: WidgetKey; label: string; hint: string }[] = [
     { key: "clock", label: "Horloge", hint: "Grande heure et date" },
-    { key: "tonight", label: "Ce soir", hint: "Reprendre, Ma liste, nouveaux films" },
+    { key: "tonight", label: "Ce soir", hint: "Reprendre, suggestions, Ma liste, nouveaux films, en famille" },
     { key: "upcoming", label: "À venir", hint: "Sorties de ce soir et demain" },
     { key: "downloads", label: "Téléchargements", hint: "En cours" },
     { key: "amp", label: "Ampli", hint: "Volume et entrée" },
     { key: "weather", label: "Météo", hint: "Home Assistant : maintenant et 3 jours" },
     { key: "home", label: "Maison", hint: "Capteurs Home Assistant choisis" },
+    { key: "tempo", label: "Électricité", hint: "Couleur Tempo du jour et du lendemain (réglée dans le décor)" },
+    { key: "school", label: "École", hint: "Premier cours de chacun, vacances (réglés dans le décor)" },
 ];
 
 export const DEFAULT_WIDGETS: WidgetKey[] = ["clock", "tonight", "upcoming", "downloads", "amp"];
@@ -282,6 +288,10 @@ export interface ScreenLayoutView {
 export interface ScreenLayout extends ScreenLayoutView {
     weather_entity: string | null;
     home_entities: string[];
+    /** Noms à l'écran, par entité (« Voiture » au lieu du nom de Home Assistant) */
+    home_names?: Record<string, string>;
+    /** Absent avec un serveur ancien */
+    decor?: DecorSettings;
 }
 
 /**
@@ -321,6 +331,8 @@ export interface AmbientWeather {
     wind: number | null;
     wind_unit: string;
     days: AmbientWeatherDay[];
+    /** Heure par heure ; vide si la météo choisie ne le donne pas, absent avec un serveur ancien. */
+    hours?: { at: string; icon: string; temperature: number | null }[];
 }
 
 export interface AmbientHomeItem {
@@ -360,6 +372,10 @@ export interface AmbientTonight {
     resume: AmbientTile[];
     watchlist: AmbientTile[];
     fresh: AmbientTile[];
+    /** Films du genre « Famille » pas encore vus (absent avec un serveur ancien). */
+    family?: AmbientTile[];
+    /** Films et séries de la médiathèque jamais commencés, au goût de la famille (absent avec un serveur ancien). */
+    suggestions?: AmbientTile[];
 }
 
 /* ── Séance en cours : position, début, fin ─────────────────── */

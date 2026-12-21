@@ -24,18 +24,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useHaEntities, useUpdateScreenLayout, type PairedDevice } from "@/hooks/use-devices";
 import { DEFAULT_WIDGETS, WIDGETS, type ScreenLayout, type ScreenSlot, type WidgetKey } from "@/lib/ambient";
+import { EMPTY_DECOR } from "@/lib/screen-decor";
 import { cn } from "@/lib/utils";
+import { ScreenDecorSection, cleanDecor } from "./screen-decor-section";
 
 const MAX_SLOTS = 12;
 const MAX_HOME = 8;
 
-const EMPTY: ScreenLayout = { default: DEFAULT_WIDGETS, slots: [], weather_entity: null, home_entities: [] };
+const EMPTY: ScreenLayout = { default: DEFAULT_WIDGETS, slots: [], weather_entity: null, home_entities: [], home_names: {}, decor: EMPTY_DECOR };
 const label = (key: WidgetKey) => WIDGETS.find((w) => w.key === key)?.label ?? key;
 
 export function ScreenLayoutSection({ device }: { device: PairedDevice }) {
     const update = useUpdateScreenLayout();
     const [layout, setLayout] = useState<ScreenLayout>(device.screen_layout ?? EMPTY);
-    const usesHa = [layout.default, ...layout.slots.map((s) => s.widgets)].some((w) => w.includes("weather") || w.includes("home"));
+    const decor = layout.decor ?? EMPTY_DECOR;
+    const drawn = decor.kind !== "classic";
+    const usesHa = drawn || [layout.default, ...layout.slots.map((s) => s.widgets)].some((w) => w.includes("weather") || w.includes("home"));
     const entities = useHaEntities(usesHa);
 
     const slotErrors = layout.slots.map((s) => (s.start === s.end ? "Début et fin identiques" : null));
@@ -64,6 +68,8 @@ export function ScreenLayoutSection({ device }: { device: PairedDevice }) {
                     toujours devant.
                 </p>
             </div>
+
+            <ScreenDecorSection decor={decor} onChange={(next) => setLayout((l) => ({ ...l, decor: next }))} entities={entities.data?.entities ?? []} />
 
             <div className="space-y-1.5">
                 <p className="text-xs font-medium">Le reste du temps</p>
@@ -140,7 +146,7 @@ export function ScreenLayoutSection({ device }: { device: PairedDevice }) {
                     variant="glow"
                     size="sm"
                     disabled={update.isPending || slotErrors.some(Boolean)}
-                    onClick={() => save(layout)}
+                    onClick={() => save({ ...layout, decor: cleanDecor(decor) })}
                 >
                     {update.isPending ? <Loader2 className="animate-spin" /> : <Save />}
                     Enregistrer
@@ -282,6 +288,14 @@ function HaChoices({
                                 {e?.name ?? id}
                                 <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{id}</span>
                             </span>
+                            <Input
+                                value={layout.home_names?.[id] ?? ""}
+                                maxLength={30}
+                                onChange={(event) => setLayout((l) => ({ ...l, home_names: { ...l.home_names, [id]: event.target.value } }))}
+                                placeholder="Nom court"
+                                aria-label={`Nom à l'écran de ${e?.name ?? id}`}
+                                className="ml-auto h-7 w-28 text-xs"
+                            />
                             <span className="shrink-0 text-muted-foreground">
                                 {e ? `${e.state}${e.unit ? ` ${e.unit}` : ""}` : "introuvable"}
                             </span>
