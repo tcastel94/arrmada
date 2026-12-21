@@ -81,6 +81,11 @@ def _state(state: str, **attributes: Any) -> dict[str, Any]:
         {"scene_light": "switch.prise"},
         {"alarm": "light.a"},
         {"car": "light.a"},
+        {"page": {"name": "Plan", "url": "javascript:alert(1)"}},
+        {"page": {"name": "Plan", "url": "file:///etc/passwd"}},
+        {"page": {"name": "Plan", "url": "http://moi:secret@192.168.1.2/"}},
+        {"page": {"name": "Plan", "url": "/plan"}},
+        {"page": {"name": "", "url": "http://192.168.1.2/"}},
     ],
 )
 def test_bad_decors_are_refused(bad: dict) -> None:
@@ -97,6 +102,15 @@ def test_old_layouts_keep_the_plain_screen() -> None:
 
 
 # ── Valeurs envoyées à la tablette ────────────────────────────
+
+
+def test_embedded_page() -> None:
+    """Adresse transmise telle quelle, fragment compris ; absente si non réglée."""
+    page = {"name": "Plan", "url": "http://192.168.1.2:8090/plan#cle=abc"}
+    decor = Decor.model_validate({"kind": "house", "page": page})
+    assert decor_view(decor, {}, TODAY)["page"] == page
+    assert decor.entities() == []  # rien à demander à Home Assistant
+    assert decor_view(Decor(kind="house"), {}, TODAY)["page"] is None
 
 
 def test_house_values() -> None:

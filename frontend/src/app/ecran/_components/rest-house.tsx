@@ -11,6 +11,7 @@ import { decorChips, localDay, skyAt, type AmbientDecor, type DecorChip } from "
 import { cn } from "@/lib/utils";
 import { u } from "../_lib/units";
 import { HouseScene } from "./house-scene";
+import { EmbeddedPage } from "./embedded-page";
 import { DecorPanels } from "./rest-panels";
 
 const CHIP_ICONS: Record<DecorChip["icon"], typeof Zap> = { tempo: Zap, bin: Trash2, alarm: ShieldCheck, offline: WifiOff };
@@ -87,6 +88,8 @@ export function RestHouse({
                                 </span>
                             );
                         })}
+                        {/* Toujours là serveur éteint : la page vient d'une autre machine */}
+                        {decor.page && <EmbeddedPage page={decor.page} />}
                     </div>
                 </section>
                 {tonight}

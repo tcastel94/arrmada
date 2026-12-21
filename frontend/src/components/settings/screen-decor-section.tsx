@@ -124,6 +124,25 @@ export function ScreenDecorSection({
                         </>
                     )}
 
+                    {decor.kind === "house" && (
+                        <fieldset className="space-y-1.5">
+                            <legend className="mb-1.5 text-xs font-medium">Page à ouvrir depuis l&apos;écran</legend>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <NameInput label="Nom du bouton" value={decor.page?.name ?? ""} onChange={(name) => set({ page: { name, url: decor.page?.url ?? "" } })} />
+                                <Input
+                                    type="url"
+                                    value={decor.page?.url ?? ""}
+                                    maxLength={500}
+                                    onChange={(e) => set({ page: { name: decor.page?.name ?? "", url: e.target.value } })}
+                                    placeholder="http://192.168.1.20:8090/plan"
+                                    aria-label="Adresse de la page"
+                                    className="h-8 min-w-52 flex-1 font-mono text-xs"
+                                />
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">Un plan de la maison, un tableau de bord… La page doit accepter d&apos;être affichée dans un cadre. Vide : pas de bouton.</p>
+                        </fieldset>
+                    )}
+
                     <Rows
                         title="Ambiances que cet écran peut lancer"
                         add="Ajouter une ambiance"
@@ -251,5 +270,6 @@ export function cleanDecor(decor: DecorSettings): DecorSettings {
         bins: filled(decor.bins, "Bac"),
         school: filled(decor.school, "Enfant"),
         scenes: filled(decor.scenes, "Ambiance"),
+        page: decor.page?.url.trim() ? { name: decor.page.name.trim() || "Plan", url: decor.page.url.trim() } : null,
     };
 }
