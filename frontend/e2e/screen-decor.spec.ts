@@ -111,6 +111,12 @@ test("page intégrée : s'ouvre au toucher, se ferme à la main ou faute d'activ
     );
     await openScreen(page, () => ambient({ ...DECOR, page: { name: "Plan", url } }));
     const plan = page.getByRole("dialog", { name: "Plan" });
+    // Posé sur le toit de la maison : au-dessus de la fenêtre éclairée, dans l'écran
+    const box = (await page.getByRole("button", { name: "Plan", exact: true }).boundingBox())!;
+    expect(box.x + box.width / 2).toBeGreaterThan(TABLET.width * 0.52);
+    expect(box.x + box.width / 2).toBeLessThan(TABLET.width * 0.65);
+    expect(box.y).toBeGreaterThan(20);
+    expect(box.height).toBeGreaterThanOrEqual(40); // assez grand pour un doigt
     await expect(page.locator("iframe")).toHaveCount(0); // rien n'est chargé tant qu'on n'ouvre pas
     await page.getByRole("button", { name: "Plan", exact: true }).click();
     await expect(plan.locator("iframe")).toHaveAttribute("src", url);

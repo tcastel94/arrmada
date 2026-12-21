@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Écran d'appoint : ouvrir une page du réseau local
 
 #### Added
-- Décor **Maison** : un bouton ouvre une page de ton choix par-dessus l'écran (plan de la maison, tableau de bord…). Elle se ferme à la main, au début d'un film, ou après 2 minutes sans la toucher. Réglages › Kodi › Appareils › l'écran › « Page à ouvrir depuis l'écran »
+- Décor **Maison** : un bouton, posé sur le toit de la maison, ouvre une page de ton choix par-dessus l'écran (plan de la maison, tableau de bord…). Elle se ferme à la main, au début d'un film, ou après 2 minutes sans la toucher. Réglages › Kodi › Appareils › l'écran › « Page à ouvrir depuis l'écran »
 
 ### Écran d'appoint : un décor par pièce, et des suggestions de la bibliothèque
 
