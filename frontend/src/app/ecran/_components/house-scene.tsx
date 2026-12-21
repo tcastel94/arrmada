@@ -9,7 +9,7 @@
 // uniquement en `transform` et `opacity` : la carte graphique s'en charge sans
 // rien redessiner. « Réduire les animations » (Android) les fige.
 
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import type { DecorLight, Sky } from "@/lib/screen-decor";
 
 /**
@@ -19,6 +19,21 @@ import type { DecorLight, Sky } from "@/lib/screen-decor";
  */
 const VIEWS = { normal: "0 20 1600 440", wide: "-110 60 1820 386", tall: "270 -290 1230 750" };
 const GARLAND = ["#ff5d6c", "#ffc266", "#3ed598", "#4a9eff", "#ff7eb6"];
+
+/**
+ * Pose un élément sur le toit de la maison. Même cadrage que le dessin : il
+ * reste sur le toit quelles que soient la taille et l'orientation de l'écran.
+ * Les tailles de l'enfant sont en unités du dessin (1 unité ≈ 0,7 à 1 pixel).
+ */
+export function OnRoof({ framing, children }: { framing: keyof typeof VIEWS; children: ReactNode }) {
+    return (
+        <svg viewBox={VIEWS[framing]} preserveAspectRatio="xMidYMax slice" className="pointer-events-none absolute inset-0 h-full w-full">
+            <foreignObject x={760} y={160} width={400} height={76}>
+                <div className="flex h-full items-center justify-center">{children}</div>
+            </foreignObject>
+        </svg>
+    );
+}
 
 /** Suite « au hasard » mais toujours la même : le ciel ne change pas à chaque rendu. */
 const random = (i: number) => {

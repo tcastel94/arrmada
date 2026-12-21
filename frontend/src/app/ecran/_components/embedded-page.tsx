@@ -41,10 +41,10 @@ export function EmbeddedPage({ page }: { page: DecorPage }) {
             <button
                 type="button"
                 onClick={() => setOpen(true)}
-                className="inline-flex items-center rounded-full bg-[#4A9EFF] font-semibold text-[#06101f] transition-transform active:scale-95"
-                style={{ fontSize: u(1.9), gap: u(0.9), padding: `${u(1.2)} ${u(2)}` }}
+                // Tailles en unités du dessin : le bouton est posé sur le toit (OnRoof)
+                className="pointer-events-auto inline-flex h-[64px] items-center gap-[10px] whitespace-nowrap rounded-full bg-[#4A9EFF] px-[26px] text-[27px] font-semibold text-[#06101f] shadow-[0_6px_24px_rgba(0,0,0,.45)] transition-transform active:scale-95"
             >
-                <LayoutDashboard style={{ width: u(2.3), height: u(2.3) }} />
+                <LayoutDashboard className="h-[30px] w-[30px]" />
                 {page.name}
             </button>
             {open &&

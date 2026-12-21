@@ -10,7 +10,7 @@ import { hhmm, longDay, type Ambient } from "@/lib/ambient";
 import { decorChips, localDay, skyAt, type AmbientDecor, type DecorChip } from "@/lib/screen-decor";
 import { cn } from "@/lib/utils";
 import { u } from "../_lib/units";
-import { HouseScene } from "./house-scene";
+import { HouseScene, OnRoof } from "./house-scene";
 import { EmbeddedPage } from "./embedded-page";
 import { DecorPanels } from "./rest-panels";
 
@@ -39,6 +39,7 @@ export function RestHouse({
     rows: ReactNode[][];
 }) {
     const alone = rows.length === 0 && !tonight;
+    const framing = alone ? "tall" : tonight ? "wide" : "normal";
     const chips = decorChips(decor, now, dataAt, offline);
     return (
         <DecorPanels.Provider value={true}>
@@ -58,7 +59,7 @@ export function RestHouse({
                         weather={offline ? "" : (weather?.icon ?? "")}
                         car={decor.car === true && !offline}
                         day={localDay(now)}
-                        framing={alone ? "tall" : tonight ? "wide" : "normal"}
+                        framing={framing}
                     />
                     <div className="absolute" style={{ left: u(4.2), top: u(tonight ? 2 : 2.6), textShadow: "0 2px 16px rgba(0,0,0,.55)" }}>
                         {showClock && (
@@ -88,9 +89,13 @@ export function RestHouse({
                                 </span>
                             );
                         })}
-                        {/* Toujours là serveur éteint : la page vient d'une autre machine */}
-                        {decor.page && <EmbeddedPage page={decor.page} />}
                     </div>
+                    {/* Toujours là serveur éteint : la page vient d'une autre machine */}
+                    {decor.page && (
+                        <OnRoof framing={framing}>
+                            <EmbeddedPage page={decor.page} />
+                        </OnRoof>
+                    )}
                 </section>
                 {tonight}
                 {rows.map((panels, i) => (
