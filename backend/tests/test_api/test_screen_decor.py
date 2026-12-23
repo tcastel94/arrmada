@@ -86,6 +86,8 @@ def _state(state: str, **attributes: Any) -> dict[str, Any]:
         {"page": {"name": "Plan", "url": "http://moi:secret@192.168.1.2/"}},
         {"page": {"name": "Plan", "url": "/plan"}},
         {"page": {"name": "", "url": "http://192.168.1.2/"}},
+        {"scene_url": "javascript:alert(1)"},
+        {"scene_url": "http://moi:secret@192.168.1.2/"},
     ],
 )
 def test_bad_decors_are_refused(bad: dict) -> None:
@@ -111,6 +113,17 @@ def test_embedded_page() -> None:
     assert decor_view(decor, {}, TODAY)["page"] == page
     assert decor.entities() == []  # rien à demander à Home Assistant
     assert decor_view(Decor(kind="house"), {}, TODAY)["page"] is None
+
+
+def test_house_drawn_by_a_local_page() -> None:
+    """Adresse nettoyée, transmise au seul décor Maison ; vide = dessin d'ArrMada."""
+    url = "http://192.168.1.2:8090/maison#carte=1&cle=abc"
+    house = Decor.model_validate({"kind": "house", "scene_url": f" {url} "})
+    assert decor_view(house, {}, TODAY)["scene_url"] == url
+    assert house.entities() == []  # rien à demander à Home Assistant
+    cinema = Decor.model_validate({"kind": "cinema", "scene_url": url})
+    assert decor_view(cinema, {}, TODAY)["scene_url"] is None
+    assert Decor.model_validate({"kind": "house", "scene_url": " "}).scene_url is None
 
 
 def test_house_values() -> None:

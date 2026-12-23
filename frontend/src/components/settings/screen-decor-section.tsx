@@ -126,6 +126,24 @@ export function ScreenDecorSection({
 
                     {decor.kind === "house" && (
                         <fieldset className="space-y-1.5">
+                            <legend className="mb-1.5 text-xs font-medium">Votre maison à la place du dessin</legend>
+                            <Input
+                                type="url"
+                                value={decor.scene_url ?? ""}
+                                maxLength={500}
+                                onChange={(e) => set({ scene_url: e.target.value || null })}
+                                placeholder="http://192.168.1.20:8090/maison"
+                                aria-label="Adresse de la page qui dessine la maison"
+                                className="h-8 font-mono text-xs"
+                            />
+                            <p className="text-[11px] text-muted-foreground">
+                                Une page du réseau local qui dessine votre maison, aux deux tiers de la largeur. Le dessin d&apos;ArrMada reste tant qu&apos;elle n&apos;est pas prête. Vide : dessin d&apos;ArrMada.
+                            </p>
+                        </fieldset>
+                    )}
+
+                    {decor.kind === "house" && (
+                        <fieldset className="space-y-1.5">
                             <legend className="mb-1.5 text-xs font-medium">Page à ouvrir depuis l&apos;écran</legend>
                             <div className="flex flex-wrap items-center gap-2">
                                 <NameInput label="Nom du bouton" value={decor.page?.name ?? ""} onChange={(name) => set({ page: { name, url: decor.page?.url ?? "" } })} />

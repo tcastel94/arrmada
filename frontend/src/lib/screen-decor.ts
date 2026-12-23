@@ -70,6 +70,8 @@ export interface AmbientDecor {
     can_turn_off: boolean;
     /** Absent si le serveur est plus ancien que la page */
     page?: DecorPage | null;
+    /** Page posée à la place du dessin de la maison (absent : serveur plus ancien) */
+    scene_url?: string | null;
 }
 
 /** Réglage complet (web app, administrateur). */
@@ -87,6 +89,8 @@ export interface DecorSettings {
     scene_light: string | null;
     /** Absent d'un réglage enregistré avant cette option */
     page?: DecorPage | null;
+    /** Idem */
+    scene_url?: string | null;
 }
 
 export const EMPTY_DECOR: DecorSettings = {
@@ -102,6 +106,7 @@ export const EMPTY_DECOR: DecorSettings = {
     scenes: [],
     scene_light: null,
     page: null,
+    scene_url: null,
 };
 
 export type SceneOrder = { scene: number } | { off: true };

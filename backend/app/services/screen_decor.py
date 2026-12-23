@@ -22,6 +22,11 @@ LA PAGE INTÉGRÉE
 Une adresse du réseau local que l'écran ouvre par-dessus son affichage (plan de
 la maison, Grafana…). Elle peut contenir une clé d'accès : seul l'écran qui la
 porte la reçoit, et ArrMada ne la contacte jamais.
+
+LE DESSIN VENU D'UNE PAGE
+La maison dessinée par ArrMada est la même pour tous. Une page du réseau local
+peut la remplacer par la vraie (`scene_url`) : l'écran la pose dans le cadre du
+dessin, et garde le sien tant qu'elle ne s'est pas annoncée prête.
 """
 
 from __future__ import annotations
@@ -130,6 +135,18 @@ class DecorScene(BaseModel):
         return found
 
 
+def _web_address(value: str) -> str:
+    """Adresse http(s) nettoyée ; ValueError sinon."""
+    value = value.strip()
+    parts = urlsplit(value)
+    # « javascript: » ou « file: » s'exécuteraient avec les droits de l'écran
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("Adresse attendue : http://… ou https://…")
+    if parts.username or parts.password:
+        raise ValueError("Pas d'identifiants dans l'adresse")
+    return value
+
+
 class DecorPage(BaseModel):
     """Page web que l'écran ouvre par-dessus la maison."""
 
@@ -139,14 +156,7 @@ class DecorPage(BaseModel):
     @field_validator("url")
     @classmethod
     def _http(cls, value: str) -> str:
-        value = value.strip()
-        parts = urlsplit(value)
-        # « javascript: » ou « file: » s'exécuteraient avec les droits de l'écran
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError("Adresse attendue : http://… ou https://…")
-        if parts.username or parts.password:
-            raise ValueError("Pas d'identifiants dans l'adresse")
-        return value
+        return _web_address(value)
 
 
 class Decor(BaseModel):
@@ -165,6 +175,13 @@ class Decor(BaseModel):
     # Lampe éteinte par le bouton « Éteindre »
     scene_light: str | None = None
     page: DecorPage | None = None
+    # Page posée à la place du dessin de la maison
+    scene_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("scene_url")
+    @classmethod
+    def _scene_url(cls, value: str | None) -> str | None:
+        return _web_address(value) if (value or "").strip() else None
 
     @field_validator("lights")
     @classmethod
@@ -286,6 +303,7 @@ def decor_view(
         "scenes": [scene.name for scene in decor.scenes],
         "can_turn_off": decor.scene_light is not None,
         "page": decor.page.model_dump() if decor.page else None,
+        "scene_url": decor.scene_url if decor.kind == "house" else None,
     }
 
 

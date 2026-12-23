@@ -59,6 +59,14 @@ ambiances lumineuses à portée de main. Fallait-il deux applis ?
    refermée au bout de 2 minutes. Son adresse peut porter une clé : elle est
    envoyée à ce seul écran, et lisible par les administrateurs.
 
+9. **Vraie maison à la place du dessin** (`decor.scene_url`, décor Maison) : une
+   page du réseau local, posée dans le cadre du dessin, sans touchers. Elle
+   dessine la maison entière, son milieu à 68 % de la largeur (l'heure et les
+   pastilles sont à gauche), et s'annonce avec
+   `parent.postMessage({ type: "arrmada:scene-ready" }, "*")`. Avant ce signal,
+   ou si sa machine est éteinte, le dessin d'ArrMada reste affiché. Ce qu'elle
+   montre reste hors d'ArrMada : dépôt public, maisons privées.
+
 ## Conséquences
 
 - Si la tablette **redémarre** pendant que le serveur est éteint, la page ne
