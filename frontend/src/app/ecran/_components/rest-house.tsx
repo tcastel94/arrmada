@@ -4,7 +4,7 @@
 // grand avec l'heure et les pastilles du jour, puis « Ce soir » et les
 // panneaux du créneau en cours. Tout tient sur l'écran, sans défiler.
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { BatteryWarning, ShieldCheck, Trash2, WifiOff, Zap } from "lucide-react";
 import { hhmm, longDay, type Ambient } from "@/lib/ambient";
 import { decorChips, localDay, skyAt, type AmbientDecor, type DecorChip } from "@/lib/screen-decor";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { u } from "../_lib/units";
 import { HouseScene, OnRoof } from "./house-scene";
 import { EmbeddedPage } from "./embedded-page";
+import { LocalScene, OnLocalRoof } from "./local-scene";
 import { DecorPanels } from "./rest-panels";
 
 const CHIP_ICONS: Record<DecorChip["icon"], typeof Zap> = { tempo: Zap, bin: Trash2, alarm: ShieldCheck, offline: WifiOff };
@@ -41,6 +42,10 @@ export function RestHouse({
     const alone = rows.length === 0 && !tonight;
     const framing = alone ? "tall" : tonight ? "wide" : "normal";
     const chips = decorChips(decor, now, dataAt, offline);
+    // Adresse de la page qui dessine la vraie maison, une fois qu'elle s'est dite prête
+    const [readyUrl, setReadyUrl] = useState<string | null>(null);
+    const sceneUrl = decor.scene_url ?? null;
+    const local = sceneUrl !== null && readyUrl === sceneUrl;
     return (
         <DecorPanels.Provider value={true}>
             <div
@@ -53,14 +58,17 @@ export function RestHouse({
                     className={cn("relative shrink-0 overflow-hidden border border-white/10 portrait:!h-[calc(var(--u)*46)]", alone && "landscape:flex-1")}
                     style={{ height: u(tonight ? 29 : 37), borderRadius: u(3.6) }}
                 >
-                    <HouseScene
-                        lights={offline ? [] : decor.lights}
-                        sky={skyAt(now)}
-                        weather={offline ? "" : (weather?.icon ?? "")}
-                        car={decor.car === true && !offline}
-                        day={localDay(now)}
-                        framing={framing}
-                    />
+                    {!local && (
+                        <HouseScene
+                            lights={offline ? [] : decor.lights}
+                            sky={skyAt(now)}
+                            weather={offline ? "" : (weather?.icon ?? "")}
+                            car={decor.car === true && !offline}
+                            day={localDay(now)}
+                            framing={framing}
+                        />
+                    )}
+                    {sceneUrl && <LocalScene key={sceneUrl} url={sceneUrl} ready={local} onReady={setReadyUrl} />}
                     <div className="absolute" style={{ left: u(4.2), top: u(tonight ? 2 : 2.6), textShadow: "0 2px 16px rgba(0,0,0,.55)" }}>
                         {showClock && (
                             <>
@@ -91,11 +99,16 @@ export function RestHouse({
                         })}
                     </div>
                     {/* Toujours là serveur éteint : la page vient d'une autre machine */}
-                    {decor.page && (
-                        <OnRoof framing={framing}>
-                            <EmbeddedPage page={decor.page} />
-                        </OnRoof>
-                    )}
+                    {decor.page &&
+                        (local ? (
+                            <OnLocalRoof wide={framing === "wide"}>
+                                <EmbeddedPage page={decor.page} />
+                            </OnLocalRoof>
+                        ) : (
+                            <OnRoof framing={framing}>
+                                <EmbeddedPage page={decor.page} />
+                            </OnRoof>
+                        ))}
                 </section>
                 {tonight}
                 {rows.map((panels, i) => (

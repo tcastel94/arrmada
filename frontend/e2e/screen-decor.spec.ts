@@ -134,6 +134,35 @@ test("page intégrée : s'ouvre au toucher, se ferme à la main ou faute d'activ
     await expect(plan).toHaveCount(0);
 });
 
+test("vraie maison : remplace le dessin une fois prête, et pas avant", async ({ page }) => {
+    const url = "http://maison.test/maison#carte=1";
+    await page.route("http://maison.test/**", (route) =>
+        route.fulfill({
+            contentType: "text/html",
+            body: "<script>addEventListener('message', () => parent.postMessage({ type: 'arrmada:scene-ready' }, '*'))</script>vraie maison",
+        }),
+    );
+    await openScreen(page, () => ambient({ ...DECOR, scene_url: url, page: { name: "Plan", url: "http://plan.test/" } }));
+    const scene = page.locator('iframe[title="La maison"]');
+    const drawing = page.locator("section svg path[d^='M960 122']");
+    await expect(page.frameLocator('iframe[title="La maison"]').getByText("vraie maison")).toBeAttached();
+    // Chargée mais muette : le dessin d'ArrMada reste, la page est invisible
+    await expect(drawing.first()).toBeVisible();
+    await expect(scene).toHaveCSS("opacity", "0");
+    // Un signal venu d'ailleurs ne compte pas
+    await page.evaluate(() => window.postMessage({ type: "arrmada:scene-ready" }, "*"));
+    await expect(drawing.first()).toBeVisible();
+
+    await scene.evaluate((frame: HTMLIFrameElement) => frame.contentWindow!.postMessage("prête ?", "*"));
+    await expect(scene).toHaveCSS("opacity", "1");
+    await expect(drawing).toHaveCount(0);
+    await expect(page.getByText("Alarme : présence")).toBeVisible();
+    // Le bouton de la page intégrée suit la maison, aux deux tiers de la largeur
+    const box = (await page.getByRole("button", { name: "Plan", exact: true }).boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - TABLET.width * 0.68)).toBeLessThan(20);
+    expect(box.height).toBeGreaterThanOrEqual(40);
+});
+
 test("rangée courte : complétée par des suggestions, une série part au premier épisode", async ({ page }) => {
     await openScreen(page, () => ambient(DECOR));
     await page.getByRole("button", { name: "Ma liste" }).click();
