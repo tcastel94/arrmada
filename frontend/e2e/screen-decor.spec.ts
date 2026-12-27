@@ -173,6 +173,21 @@ test("rangée courte : complétée par des suggestions, une série part au premi
     expect(request.postDataJSON()).toMatchObject({ media_type: "episode", id: "9", season: 1, episode: 1, resume: false });
 });
 
+test("nouveaux épisodes : une vignette par série, et l'épisode lancé est annoncé", async ({ page }) => {
+    const state = ambient(DECOR);
+    const play = { media_type: "episode", id: "403245", season: 2, episode: 4, title: "The Bear", resume: false };
+    const episodes = [{ ...tile("The Bear"), kind: "episode", subtitle: "S02 · 3 ép.", play }];
+    // Tous les onglets à la fois : la barre ne doit pas élargir la page
+    await openScreen(page, () => ({ ...state, tonight: { ...state.tonight, resume: [tile("Commencé")], fresh: [tile("Film récent")], episodes } }));
+    await page.getByRole("button", { name: "Épisodes", exact: true }).click();
+    await page.getByRole("button", { name: /The Bear/ }).click();
+    await expect(page.getByText("The Bear · S02E04")).toBeVisible();
+    const [request] = await Promise.all([page.waitForRequest("**/api/ambient/play"), page.getByRole("button", { name: "Lancer", exact: true }).click()]);
+    expect(request.postDataJSON()).toMatchObject({ media_type: "episode", id: "403245", season: 2, episode: 4 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+});
+
 test("beaucoup à reprendre : les suggestions se voient quand même sans rien toucher", async ({ page }) => {
     const resume = Array.from({ length: 8 }, (_, i) => ({ ...tile(`Commencé ${i + 1}`), progress: 40 }));
     const state = ambient(DECOR);

@@ -2,19 +2,25 @@
 
 Entre deux films, l'écran d'appoint n'affiche plus seulement l'heure : il
 aide à choisir quoi regarder, et lance le titre sur la TV de SA pièce d'un
-simple toucher. Cinq rangées, sans doublon :
+simple toucher. Six rangées :
 
   - **Reprendre** : films et épisodes commencés (vu partagé « Famille »,
     celui des TV), le plus récent d'abord ;
   - **Ma liste** : les titres de la liste « À voir » du profil Famille déjà
     sur le NAS ;
   - **Nouveaux films** : films arrivés ces 14 derniers jours, pas encore vus ;
+  - **Nouveaux épisodes** : arrivés dans la même période, pas encore vus, une
+    vignette par série (voir services/episode_arrivals.py) ;
   - **En famille** : films du genre « Famille » pas encore vus, un tirage
     différent chaque jour (sinon toujours les mêmes huit) ;
   - **Suggestions** : films et séries de la médiathèque jamais commencés,
     choisis d'après les genres déjà regardés et la note, renouvelés chaque
     jour. Une série n'y est que si sa saison 1 est complète : elle se lance
     alors à S01E01.
+
+Un titre n'est proposé que dans une rangée, à une exception près : une série
+de « Reprendre » ou de « Ma liste » figure aussi dans « Nouveaux épisodes »
+quand un AUTRE épisode vient d'arriver. C'est justement l'information attendue.
 
 Chaque vignette porte sa demande de lecture (`play`), au format de « Lire
 sur la TV » (watch_summary.play_request). Une série de « Ma liste » jamais
@@ -32,7 +38,7 @@ from hashlib import sha256
 from typing import Any
 
 MAX_PER_ROW = 8
-FRESH_DAYS = 14  # « Nouveaux films » : arrivés depuis moins de deux semaines
+FRESH_DAYS = 14  # « Nouveaux films », « Nouveaux épisodes » : moins de deux semaines
 # Genre de Radarr (TMDB, en anglais). « Animation » seul ne suffit pas : il
 # compte aussi des films pour adultes.
 FAMILY_GENRES = {"family", "familial", "famille"}
@@ -204,13 +210,65 @@ def _series_tile(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _new_episodes(
+    arrivals: list[dict[str, Any]],
+    library: list[dict[str, Any]],
+    seen_episodes: set[tuple[str, int, int]],
+) -> list[dict[str, Any]]:
+    """Épisodes arrivés, pas encore vus → une vignette par série, la plus récente d'abord."""
+    # Numéro interne d'un Sonarr → série : deux Sonarr ont chacun leur n° 7
+    shows = {
+        (item.get("source_service"), str(item.get("external_id") or "")): item
+        for item in library
+        if item.get("type") == "series" and item.get("tmdb_id")
+    }
+    groups: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+    for arrival in arrivals:
+        show = shows.get((arrival["service"], arrival["series_id"]))
+        if show is None:
+            continue  # plus dans la médiathèque : la TV ne la retrouverait pas
+        tvdb = str(show["tmdb_id"])
+        if (tvdb, arrival["season"], arrival["episode"]) not in seen_episodes:
+            groups.setdefault(tvdb, (show, []))[1].append(arrival)
+
+    tiles = []
+    newest_first = sorted(
+        groups.items(), key=lambda group: max(a["added"] for a in group[1][1]), reverse=True
+    )
+    for tvdb, (show, episodes) in newest_first[:MAX_PER_ROW]:
+        # Le même épisode chez deux Sonarr (HD et 4K) ne compte qu'une fois
+        numbers = sorted({(a["season"], a["episode"]) for a in episodes})
+        season, episode = numbers[0]
+        if len(numbers) == 1:
+            subtitle = f"S{season:02d}E{episode:02d}"
+        elif season == numbers[-1][0]:
+            subtitle = f"S{season:02d} · {len(numbers)} ép."
+        else:
+            subtitle = f"{len(numbers)} ép."
+        title = str(show.get("title") or "")
+        tiles.append({
+            "kind": "episode", "title": title, "subtitle": subtitle,
+            "poster": _web(show.get("poster_url")), "fanart": _web(show.get("fanart_url")),
+            "progress": None,
+            # Le premier des épisodes arrivés : dans l'ordre de l'histoire
+            "play": {**_episode_play(tvdb, season, episode, title), "resume": False},
+        })  # fmt: skip
+    return tiles
+
+
 def build(
     summary: dict[str, Any],
     library: list[dict[str, Any]],
     watchlist: list[dict[str, Any]],
     now: datetime,
+    arrivals: list[dict[str, Any]] | None = None,
+    seen_episodes: set[tuple[str, int, int]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Vu partagé (`watch_summary.summarize`) + médiathèque + liste Famille → 5 rangées."""
+    """Vu partagé (`watch_summary.summarize`) + médiathèque + liste Famille → 6 rangées.
+
+    `arrivals` (episode_arrivals.load) et `seen_episodes`
+    (watch_summary.load_seen_episodes) servent à « Nouveaux épisodes ».
+    """
     seen: set[str] = set()  # « movie:<tmdb> » / « series:<tvdb> » déjà proposés
 
     resume: list[dict[str, Any]] = []
@@ -280,6 +338,9 @@ def build(
     fresh = [_movie_tile(item) for _added, item in candidates[:MAX_PER_ROW]]
     seen.update(f"movie:{item['tmdb_id']}" for _added, item in candidates[:MAX_PER_ROW])
 
+    episodes = _new_episodes(arrivals or [], library or [], seen_episodes or set())
+    seen.update(f"series:{tile['play']['id']}" for tile in episodes)
+
     family = []
     for item in library or []:
         if item.get("type") != "movie" or not item.get("has_file") or not item.get("tmdb_id"):
@@ -299,6 +360,7 @@ def build(
         "resume": resume,
         "watchlist": mine,
         "fresh": fresh,
+        "episodes": episodes,
         "family": [_movie_tile(item) for item in family[:MAX_PER_ROW]],
         "suggestions": _suggestions(library or [], movies, series, seen, day),
     }

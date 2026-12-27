@@ -1,6 +1,6 @@
 "use client";
 
-// Rôle : rangée « Ce soir » (reprendre, Ma liste, nouveaux films) et
+// Rôle : rangée « Ce soir » (reprendre, Ma liste, nouveautés) et
 // confirmation avant de lancer un titre sur la TV de la pièce.
 
 import { useEffect, useState } from "react";
@@ -19,9 +19,20 @@ const TONIGHT_TABS = [
     { key: "suggestions", label: "Suggestions" },
     { key: "watchlist", label: "Ma liste" },
     { key: "fresh", label: "Nouveaux films" },
+    { key: "episodes", label: "Nouveaux épisodes" },
     { key: "family", label: "En famille" },
 ] as const;
 type TonightKey = (typeof TONIGHT_TABS)[number]["key"];
+
+/** Libellés courts des écrans avec décor (la place manque) */
+const SHORT_LABELS: Partial<Record<TonightKey | "front", string>> = { fresh: "Nouveautés", episodes: "Épisodes" };
+
+/** « The Bear · S02E04 » : l'épisode qui va vraiment être lancé, même si la vignette en annonce plusieurs. */
+function episodeTitle(tile: AmbientTile): string {
+    const { season, episode } = tile.play ?? {};
+    if (season == null || episode == null) return `${tile.title} · ${tile.subtitle}`;
+    return `${tile.title} · S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
+}
 
 /** « À la une » : titres commencés montrés avant les suggestions. */
 const FRONT_RESUME = 3;
@@ -87,7 +98,7 @@ export function TonightShelf({
                         )}
                         style={{ fontSize: u(!heading ? 2.25 : compact ? 2.35 : 2.6), padding: `${u(0.9)} ${u(!heading ? 1.6 : compact ? 1.8 : 2.4)}`, background: compact && tab.key === active ? accent : undefined }}
                     >
-                        {compact && tab.key === "fresh" ? "Nouveautés" : tab.label}
+                        {(compact && SHORT_LABELS[tab.key]) || tab.label}
                     </button>
                 ))}
             </div>
@@ -192,7 +203,7 @@ function LaunchSheet({ tile, inRoom, onPlay, onClose }: { tile: AmbientTile; inR
     };
 
     // Série proposée sans avoir été commencée : elle démarre au tout premier épisode
-    const what = tile.kind === "episode" ? `${tile.title} · ${tile.subtitle}` : tile.kind === "series" && tile.play && !tile.play.resume ? `${tile.title} · premier épisode` : tile.title;
+    const what = tile.kind === "episode" ? episodeTitle(tile) : tile.kind === "series" && tile.play && !tile.play.resume ? `${tile.title} · premier épisode` : tile.title;
     return (
         <motion.div
             // Rendue hors de la page (portail) : l'unité --u y est redéclarée
