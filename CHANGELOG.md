@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran d'appoint : les nouveaux épisodes de séries
+
+#### Added
+- **« Nouveaux épisodes »** dans « Ce soir », à côté des nouveaux films : les épisodes arrivés sur le NAS depuis moins de 14 jours et pas encore vus, une vignette par série (« S02E05 » ou « S02 · 3 ép. »). Un toucher propose de lancer le premier d'entre eux sur la TV de la pièce
+- Un épisode remplacé par une meilleure version n'est pas compté comme nouveau. Les épisodes spéciaux (saison 0) sont écartés
+- `GET /api/ambient` : nouvelle liste `tonight.episodes`, au même format que les autres. Relue toutes les 5 minutes, ou dès que Sonarr annonce un import. Un Sonarr en panne ne vide pas les autres rangées
+
 ### Écran d'appoint : ouvrir une page du réseau local
 
 #### Added

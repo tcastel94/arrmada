@@ -211,6 +211,27 @@ def is_online(last_seen: datetime | None, now: datetime) -> bool:
     return now - watch_sync.as_utc(last_seen) <= timedelta(seconds=ONLINE_SECONDS)
 
 
+async def load_seen_episodes(db: Any) -> set[tuple[str, int, int]]:
+    """Épisodes vus ou commencés (profil Famille) : {(tvdb, saison, épisode)}.
+
+    À part de `load_summary` : la web app n'a pas besoin de cette liste, qui
+    compte des centaines d'épisodes.
+    """
+    from sqlalchemy import or_, select
+
+    from app.models.watch_state import WatchState
+
+    rows = await db.execute(
+        select(WatchState.external_id, WatchState.season, WatchState.episode).where(
+            WatchState.profile_id.is_(None),
+            WatchState.media_type == "episode",
+            WatchState.id_type == "tvdb",
+            or_(WatchState.watched.is_(True), WatchState.position > 0),
+        )
+    )
+    return {(ext, season, episode) for ext, season, episode in rows.all()}
+
+
 async def load_summary(db: Any) -> dict[str, Any]:
     """Toutes les lignes `watch_states` + médiathèque en cache → `summarize`."""
     from sqlalchemy import select

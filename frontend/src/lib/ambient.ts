@@ -259,7 +259,7 @@ export type WidgetKey = "clock" | "tonight" | "upcoming" | "downloads" | "amp" |
 /** Catalogue, dans l'ordre par défaut ; libellés de la web app. */
 export const WIDGETS: { key: WidgetKey; label: string; hint: string }[] = [
     { key: "clock", label: "Horloge", hint: "Grande heure et date" },
-    { key: "tonight", label: "Ce soir", hint: "Reprendre, suggestions, Ma liste, nouveaux films, en famille" },
+    { key: "tonight", label: "Ce soir", hint: "Reprendre, suggestions, Ma liste, nouveaux films et épisodes, en famille" },
     { key: "upcoming", label: "À venir", hint: "Sorties de ce soir et demain" },
     { key: "downloads", label: "Téléchargements", hint: "En cours" },
     { key: "amp", label: "Ampli", hint: "Volume et entrée" },
@@ -358,7 +358,7 @@ export interface AmbientPlay {
 export interface AmbientTile {
     kind: "movie" | "episode" | "series";
     title: string;
-    /** Année, « S02E03 » ou « Série ». */
+    /** Année, « S02E03 », « S02 · 3 ép. » ou « Série ». */
     subtitle: string;
     poster: string;
     fanart: string;
@@ -372,6 +372,8 @@ export interface AmbientTonight {
     resume: AmbientTile[];
     watchlist: AmbientTile[];
     fresh: AmbientTile[];
+    /** Épisodes arrivés récemment, une vignette par série (absent avec un serveur ancien). */
+    episodes?: AmbientTile[];
     /** Films du genre « Famille » pas encore vus (absent avec un serveur ancien). */
     family?: AmbientTile[];
     /** Films et séries de la médiathèque jamais commencés, au goût de la famille (absent avec un serveur ancien). */

@@ -173,6 +173,7 @@ async def _handle_arr_webhook(
         cache.invalidate_pattern("recommendations")
         cache.invalidate_pattern("analytics:*")
         cache.invalidate_pattern("calendar:*")
+        cache.invalidate("ambient:episodes")  # « Nouveaux épisodes » de l'écran d'appoint
         cache.invalidate_pattern("quality_upgrade:*")
 
     elif event_type in ("Health", "HealthRestored"):

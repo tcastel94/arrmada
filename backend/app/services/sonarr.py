@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from app.services.arr_client import ArrBaseClient
@@ -61,6 +62,16 @@ class SonarrClient(ArrBaseClient):
         if end:
             params["end"] = end
         return await self.get("/calendar", params=params)
+
+    # ── History ───────────────────────────────────────────────
+    async def get_history_since(self, since: datetime) -> list[dict[str, Any]]:
+        """Fetch every history event after *since*, with its episode.
+
+        La série n'est pas demandée : elle serait répétée en entier à chaque
+        ligne, alors que la médiathèque en cache la connaît déjà.
+        """
+        date = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return await self.get("/history/since", params={"date": date, "includeEpisode": "true"})
 
     # ── Queue ─────────────────────────────────────────────────
     async def get_queue(self) -> dict[str, Any]:

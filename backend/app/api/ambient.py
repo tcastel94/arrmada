@@ -11,7 +11,7 @@ pendant une lecture), elle demande :
   - l'ampli de la pièce (marche, volume, entrée, programme) ;
   - les téléchargements en cours ;
   - ce qui sort ce soir et demain (calendrier) ;
-  - quand rien ne passe : « Ce soir » (reprendre, Ma liste, nouveaux films),
+  - quand rien ne passe : « Ce soir » (reprendre, Ma liste, nouveautés),
     chaque titre se lance sur la TV de la pièce d'un toucher
     (`POST /api/ambient/play`, voir services/ambient_tonight.py).
 
@@ -35,6 +35,7 @@ from app.api.deps import get_current_user, get_db
 from app.models.device import AMP_ROOMS, ROOMS, Device
 from app.services import (
     ambient_tonight,
+    episode_arrivals,
     homeassistant,
     library_hints,
     screen_decor,
@@ -244,6 +245,23 @@ async def _upcoming(db: AsyncSession) -> list[dict[str, Any]]:
     ]
 
 
+async def _new_episodes(db: AsyncSession, now: datetime) -> list[dict[str, Any]]:
+    """Épisodes arrivés récemment, gardés 5 min ; [] si l'historique est illisible.
+
+    Un import annoncé par Sonarr vide ce cache (api/webhooks.py) : l'épisode
+    se voit alors dans la minute.
+    """
+
+    async def _fetch():
+        return await episode_arrivals.load(db, now - timedelta(days=ambient_tonight.FRESH_DAYS))
+
+    try:
+        return await cache.get_or_set("ambient:episodes", _fetch, ttl_seconds=300)
+    except Exception as exc:
+        logger.debug("[Ambient] nouveaux épisodes : %s", exc)
+        return []
+
+
 async def _tonight(db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
     """« Ce soir » (profil Famille, celui des TV), gardé 60 s pour toutes les tablettes."""
     from app.services import watchlist
@@ -252,13 +270,23 @@ async def _tonight(db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
         summary = await watch_summary.load_summary(db)
         library = await watchlist._library(db)  # médiathèque en cache, [] si *arr en panne
         items = await watchlist.list_items(db, None)
-        return ambient_tonight.build(summary, library, items, datetime.now(UTC))
+        now = datetime.now(UTC)
+        arrivals = await _new_episodes(db, now)
+        seen = await watch_summary.load_seen_episodes(db) if arrivals else set()
+        return ambient_tonight.build(summary, library, items, now, arrivals, seen)
 
     try:
         return await cache.get_or_set("ambient:tonight", _fetch, ttl_seconds=60)
     except Exception as exc:
         logger.debug("[Ambient] ce soir : %s", exc)
-        return {"resume": [], "watchlist": [], "fresh": [], "family": [], "suggestions": []}
+        return {
+            "resume": [],
+            "watchlist": [],
+            "fresh": [],
+            "episodes": [],
+            "family": [],
+            "suggestions": [],
+        }
 
 
 @router.get("")
