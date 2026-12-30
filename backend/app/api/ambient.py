@@ -262,6 +262,45 @@ async def _new_episodes(db: AsyncSession, now: datetime) -> list[dict[str, Any]]
         return []
 
 
+async def _library(db: AsyncSession) -> dict[str, int] | None:
+    """Taille de la bibliothèque et espace libre du NAS, pour les petits écrans.
+
+    Les titres viennent de la médiathèque déjà en cache (« Ce soir » lit la
+    même) : aucun appel de plus à Radarr / Sonarr. L'espace disque partage le
+    cache de la page Système, relu ici toutes les 10 minutes au plus.
+    Aucun chemin ni nom de service n'est renvoyé, seulement des nombres.
+    """
+    from app.api.system import _fetch_disk_space
+    from app.services import watchlist
+
+    async def _fetch():
+        return await _fetch_disk_space(db)
+
+    try:
+        media = [item for item in await watchlist._library(db) if item.get("has_file")]
+    except Exception as exc:
+        logger.debug("[Ambient] bibliothèque : %s", exc)
+        return None
+    if not media:
+        return None  # *arr en panne : pas de « 0 film » à l'écran
+    try:
+        disks = await cache.get_or_set("system:disk", _fetch, ttl_seconds=600)
+    except Exception as exc:
+        logger.debug("[Ambient] disques : %s", exc)
+        disks = []
+    # Un conteneur voit plusieurs montages (/, /config, /data), souvent le même
+    # volume deux fois : on prend le plus grand, celui des médias, sans additionner.
+    disk = max(disks or [], key=lambda d: d.get("total_bytes") or 0, default={})
+    series = [item for item in media if item.get("type") == "series"]
+    return {
+        "movies": sum(1 for item in media if item.get("type") == "movie"),
+        "series": len(series),
+        "episodes": sum(int(item.get("episodes_have") or 0) for item in series),
+        "free_bytes": int(disk.get("free_bytes") or 0),
+        "total_bytes": int(disk.get("total_bytes") or 0),
+    }
+
+
 async def _tonight(db: AsyncSession) -> dict[str, list[dict[str, Any]]]:
     """« Ce soir » (profil Famille, celui des TV), gardé 60 s pour toutes les tablettes."""
     from app.services import watchlist
@@ -319,6 +358,8 @@ async def ambient(
         "amp": await _amp(db, avr) if room in AMP_ROOMS else None,
         "downloads": await _downloads(db),
         "upcoming": await _upcoming(db),
+        # Films, séries et espace libre (widget iPhone, par le relais cine-api)
+        "library": await _library(db),
         # Widgets par créneau (ADR-023) + météo et entités de Home Assistant
         **(await _layout_and_home(db, user)),
     }
