@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran d'appoint : la taille de la bibliothèque
+
+#### Added
+- `GET /api/ambient` : nouveau bloc `library` (films, séries et épisodes présents sur le NAS, espace libre et total). Des nombres seulement, aucun chemin. `null` si Radarr et Sonarr ne répondent pas. Il sert au widget iPhone ; la tablette ne change pas
+
 ### Écran d'appoint : les nouveaux épisodes de séries
 
 #### Added
