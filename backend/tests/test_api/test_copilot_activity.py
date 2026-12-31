@@ -7,6 +7,7 @@ route pendant qu'un tour est en cours.
 from __future__ import annotations
 
 import asyncio
+import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,7 +19,7 @@ from httpx import AsyncClient
 from app.api import copilot as copilot_api
 from app.config import settings
 from app.services import ai_actions
-from app.services.copilot import actions, activity, agent, conversations
+from app.services.copilot import actions, activity, agent, conversations, tools
 from app.services.devices import device_may_call
 from tests.test_api.test_copilot import FakeStream, _api_error, reply, text, tool_use, use_model
 
@@ -78,7 +79,12 @@ async def _until_confirmation() -> str:
 
 async def test_idle_at_rest(client: AsyncClient, auth_headers: dict) -> None:
     data = (await client.get(URL, headers=auth_headers)).json()
-    assert data == {"state": "idle", "label": "Au repos", "since": data["since"]}
+    assert data == {
+        "state": "idle",
+        "label": "Au repos",
+        "since": data["since"],
+        "action": None,
+    }
     assert isinstance(data["since"], int)
 
 
@@ -92,7 +98,9 @@ async def test_busy_then_done_then_idle(
 
     resp = await client.get(URL, headers=auth_headers)
     assert resp.json()["state"] == "busy"
-    assert set(resp.json()) == {"state", "label", "since"}  # rien de la conversation
+    # Rien de la conversation
+    assert set(resp.json()) == {"state", "label", "since", "action"}
+    assert (resp.json()["action"], resp.json()["label"]) == ("think", "Réfléchit")
     assert "question" not in resp.text
 
     model.release.set()
@@ -123,7 +131,9 @@ async def test_waiting_while_an_action_needs_approval(
 
     resp = await client.get(URL, headers=arr_stack)
     assert resp.json()["state"] == "waiting"
-    assert "Oppenheimer" not in resp.text
+    assert resp.json()["action"] == "repair"
+    assert resp.json()["label"] == "Attend ta validation"
+    assert "Oppenheimer" not in resp.text and "nzo" not in resp.text
 
     await client.post(
         f"/api/copilot/actions/{confirmation_id}", json={"approve": approve}, headers=arr_stack
@@ -174,6 +184,56 @@ def test_waiting_wins_over_another_busy_conversation() -> None:
         assert activity.snapshot()["state"] == "waiting"
         second.observe("confirm_result", {})
         assert activity.snapshot()["state"] == "busy"
+
+
+# ── Type d'action ──────────────────────────────────────────────
+
+
+def test_every_tool_has_an_action() -> None:
+    """Un nouvel outil sans type d'action passerait pour « Réfléchit » : ce test le signale."""
+    names = {tool.name for tool in tools.all_tools()} | set(tools.WEB_TOOL_LABELS)
+    assert names == set(activity.ACTION_OF_TOOL)
+    assert set(activity.ACTION_OF_TOOL.values()) | {"think", "write"} == set(activity.ACTIONS)
+
+
+def test_labels_fit_two_lines_of_fifteen() -> None:
+    for label in (*activity.ACTIONS.values(), *activity.LABELS.values()):
+        assert len(textwrap.wrap(label, 15, break_long_words=False)) <= 2, label
+        assert max(map(len, label.split())) <= 15, label
+
+
+def test_action_follows_the_tools_then_the_answer() -> None:
+    with activity.track() as turn:
+        seen = [activity.snapshot()["action"]]
+        for event in (
+            ("tool_start", {"id": "1", "name": "Search_Library", "input": {"query": "Dune"}}),
+            ("tool_end", {"id": "1", "ok": True}),
+            ("thinking", {"delta": "…"}),
+            ("tool_start", {"id": "2", "name": "web_search"}),
+            ("text", {"delta": "\n\n"}),  # simple saut de paragraphe : pas encore la réponse
+            ("text", {"delta": "Voilà"}),
+        ):
+            turn.observe(*event)
+            seen.append(activity.snapshot()["action"])
+            assert "Dune" not in str(activity.snapshot())
+    assert seen == ["think", "library", "library", "library", "docs", "docs", "write"]
+
+
+def test_unknown_tool_name_is_never_shown() -> None:
+    with activity.track() as turn:
+        turn.observe("tool_start", {"id": "1", "name": "titre_secret"})
+        assert activity.snapshot()["action"] == "think"
+
+
+def test_action_is_the_action_being_confirmed() -> None:
+    with activity.track() as turn:
+        turn.observe("tool_start", {"id": "1", "name": "media_action"})
+        turn.observe("tool_start", {"id": "2", "name": "replace_remux"})
+        turn.observe("confirm", {"tool_id": "1", "auto": False})
+        assert activity.snapshot()["action"] == "request"
+        turn.observe("confirm_result", {})
+        turn.observe("confirm", {"tool_id": "2", "auto": True})
+        assert activity.snapshot()["action"] == "slim"
 
 
 # ── Accès ───────────────────────────────────────────────────────

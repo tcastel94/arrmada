@@ -80,7 +80,9 @@ async def copilot_status() -> dict[str, Any]:
 
 @activity_router.get("/activity", summary="Le copilote travaille-t-il en ce moment ?")
 async def copilot_activity() -> dict[str, Any]:
-    """``{"state": "idle|busy|waiting|done", "label": …, "since": heure Unix}``."""
+    """``{"state": "idle|busy|waiting|done", "label": …, "since": heure Unix, "action": …}``.
+
+    ``action`` : type d'action en cours (``activity.ACTIONS``), ``null`` au repos."""
     return activity.snapshot()
 
 
