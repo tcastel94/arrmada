@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Copilote : savoir s'il travaille, depuis un autre écran
+
+#### Added
+- `GET /api/copilot/activity` : ce que fait le copilote, en lecture seule. `{"state": "idle", "label": "Au repos", "since": 1798712400}`, où `state` vaut `idle` (au repos), `busy` (travaille), `waiting` (une action attend ta validation) ou `done` (a fini depuis moins de 30 secondes). Une erreur ou un arrêt ramène à `idle`. Ni question, ni réponse, ni nom d'outil
+- Nouvelle sorte d'appareil à appairer, `companion` : un programme sur un PC, dont le jeton ne lit que cet état (Réglages › Kodi › Appareils, révocable). Les TV et les tablettes n'y ont pas accès
+
 ### Écran d'appoint : la taille de la bibliothèque
 
 #### Added

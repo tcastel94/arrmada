@@ -20,6 +20,7 @@ from app.api.cameras import router as cameras_router
 from app.api.cast import public_router as cast_public_router
 from app.api.cast import router as cast_router
 from app.api.cleanup import router as cleanup_router
+from app.api.copilot import activity_router as copilot_activity_router
 from app.api.copilot import router as copilot_router
 from app.api.dashboard import router as dashboard_router
 from app.api.devices import public_router as devices_public_router
@@ -116,6 +117,7 @@ api_router.include_router(remux_router)  # Santé › Remux à alléger (ADR-021
 api_router.include_router(cleanup_router)
 api_router.include_router(ai_search_router)
 api_router.include_router(copilot_router)  # Copilote : IA avec outils en lecture (ADR-017)
+api_router.include_router(copilot_activity_router)  # Son état seul, pour un afficheur appairé
 api_router.include_router(ai_journal_router)  # Journal de l'agent IA : quoi, pourquoi, annuler
 api_router.include_router(subtitles_router)
 api_router.include_router(cameras_router)  # Caméras Eufy : pop-up sur la TV

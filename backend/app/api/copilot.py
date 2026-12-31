@@ -10,6 +10,8 @@ Avant chaque action (débloquer, importer, relancer…), le flux émet un
 ``POST /api/copilot/actions/{id}`` avec ``{"approve": true|false}``.
 
 Réservé à l'administrateur (web app, clé API) : refusé aux TV appairées.
+Seule exception, ``GET /api/copilot/activity`` : un mot sur ce que fait le
+copilote, lisible aussi par un afficheur appairé (appareil « companion »).
 """
 
 from __future__ import annotations
@@ -24,10 +26,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import require_admin
+from app.api.deps import get_current_user, require_admin
 from app.config import settings
 from app.services import ai_actions
-from app.services.copilot import actions, agent, conversations, knowledge
+from app.services.copilot import actions, activity, agent, conversations, knowledge
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -36,6 +38,14 @@ router = APIRouter(
     prefix="/api/copilot",
     tags=["copilot"],
     dependencies=[Depends(require_admin)],
+)
+
+# À part : ``require_admin`` refuse tout appareil appairé. Ici, c'est le périmètre
+# du jeton (services/devices.py) qui décide : « companion » oui, TV et écran non.
+activity_router = APIRouter(
+    prefix="/api/copilot",
+    tags=["copilot"],
+    dependencies=[Depends(get_current_user)],
 )
 
 # Sous le délai d'inactivité des proxys (30 s pour Next.js en développement,
@@ -68,6 +78,12 @@ async def copilot_status() -> dict[str, Any]:
     }
 
 
+@activity_router.get("/activity", summary="Le copilote travaille-t-il en ce moment ?")
+async def copilot_activity() -> dict[str, Any]:
+    """``{"state": "idle|busy|waiting|done", "label": …, "since": heure Unix}``."""
+    return activity.snapshot()
+
+
 async def _stream(
     conversation: conversations.Conversation, message: str, *, restarted: bool
 ) -> AsyncIterator[str]:
@@ -77,8 +93,12 @@ async def _stream(
     async def pump() -> None:
         try:
             async with conversation.lock:
-                async for event in agent.run_turn(conversation, message, client=agent.get_client()):
-                    await queue.put(event)
+                with activity.track() as turn:
+                    async for event in agent.run_turn(
+                        conversation, message, client=agent.get_client()
+                    ):
+                        turn.observe(*event)
+                        await queue.put(event)
         except asyncio.CancelledError:
             raise
         except Exception:

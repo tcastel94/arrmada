@@ -266,10 +266,21 @@ _SCREEN_ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 
+# Périmètre « companion » : un afficheur de bureau (programme sur un PC) qui
+# montre si le copilote travaille. Une seule information, en lecture : son
+# jeton, posé en clair sur le PC, ne donne accès à rien d'autre.
+_COMPANION_ALLOWED: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("GET", re.compile(r"/api/devices/me")),
+    ("GET", re.compile(r"/api/copilot/activity")),
+)
+
+_ALLOWED_BY_KIND = {"screen": _SCREEN_ALLOWED, "companion": _COMPANION_ALLOWED}
+
+
 def device_may_call(method: str, path: str, kind: str = "tv") -> bool:
-    """Vrai si un jeton d'appareil (TV ou écran d'appoint) peut appeler cette route."""
+    """Vrai si un jeton d'appareil (TV, écran d'appoint, afficheur) peut appeler cette route."""
     path = path.rstrip("/") or "/"
-    allowed = _SCREEN_ALLOWED if kind == "screen" else _DEVICE_ALLOWED
+    allowed = _ALLOWED_BY_KIND.get(kind, _DEVICE_ALLOWED)
     return any(m == method.upper() and p.fullmatch(path) for m, p in allowed)
 
 
@@ -285,7 +296,7 @@ class PendingPairing:
     platform: str
     ip: str
     expires_at: float
-    kind: str = "tv"  # « screen » : écran d'appoint (lecture seule)
+    kind: str = "tv"  # « screen » : écran d'appoint, « companion » : état du copilote
     # Remplis à la validation dans la web app :
     token: str | None = None
     device: dict | None = None
@@ -319,7 +330,7 @@ class PairingStore:
             device_code=secrets.token_urlsafe(32),
             user_code=user_code,
             platform=(platform or "")[:100],
-            kind=kind if kind in ("tv", "screen") else "tv",
+            kind=kind if kind in ("tv", "screen", "companion") else "tv",
             ip=ip,
             expires_at=time.monotonic() + PAIRING_TTL_SECONDS,
         )
