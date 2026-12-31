@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Copilote : l'écran dit aussi ce qu'il fait
+
+#### Added
+- `GET /api/copilot/activity` : quand le copilote travaille, `label` dit à quoi (« Cherche dans la bibliothèque », « Débloque un téléchargement »…) au lieu de « Travaille ». Nouveau champ `action`, le type d'action, pris dans une liste fermée de 12 valeurs, `null` au repos. Ni titre, ni question, ni nom d'outil
+
 ### Copilote : savoir s'il travaille, depuis un autre écran
 
 #### Added
