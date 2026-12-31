@@ -5,5 +5,6 @@
 - ``tools``         : outils en LECTURE SEULE branchés sur les services existants ;
 - ``prompt``        : consigne système (stable, donc mise en cache) ;
 - ``conversations`` : historique des échanges, en mémoire ;
+- ``activity``      : état en un mot (au repos, travaille, attend, a fini) pour un afficheur ;
 - ``agent``         : boucle modèle ↔ outils, diffusée en événements.
 """

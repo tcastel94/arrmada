@@ -34,8 +34,9 @@ export interface PairedDevice {
     /**
      * « tv » : Kodi (jeton « TV »). « screen » : écran d'appoint, la tablette
      * de la page /ecran (jeton en lecture seule, une seule route).
+     * « companion » : afficheur de bureau, ne lit que l'état du copilote.
      */
-    kind: "tv" | "screen";
+    kind: "tv" | "screen" | "companion";
     /** Ex. « Kodi 21.1 · Android » (envoyé par l'add-on). */
     platform: string | null;
     /**

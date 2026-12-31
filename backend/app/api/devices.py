@@ -49,7 +49,8 @@ router = APIRouter(prefix="/api/devices", tags=["devices"])
 class PairStartRequest(BaseModel):
     platform: str = Field(default="", max_length=100)  # ex. « Kodi 21.1 · Android »
     # « screen » : écran d'appoint (tablette), jeton en lecture seule
-    kind: str = Field(default="tv", pattern="^(tv|screen)$")
+    # « companion » : afficheur de bureau, ne lit que l'état du copilote
+    kind: str = Field(default="tv", pattern="^(tv|screen|companion)$")
 
 
 class PairPollRequest(BaseModel):

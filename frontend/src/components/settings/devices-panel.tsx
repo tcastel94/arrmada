@@ -19,7 +19,7 @@
  */
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Briefcase, Link2, Loader2, Speaker, Tablet, Tv, type LucideIcon } from "lucide-react";
+import { Bot, Briefcase, Link2, Loader2, Speaker, Tablet, Tv, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -125,7 +125,7 @@ export function DevicesPanel() {
                             {devices.map((d) => (
                                 <DeviceRow
                                     key={d.id}
-                                    icon={d.kind === "screen" ? Tablet : Tv}
+                                    icon={d.kind === "screen" ? Tablet : d.kind === "companion" ? Bot : Tv}
                                     tone="sky"
                                     name={d.name}
                                     badges={
@@ -134,6 +134,11 @@ export function DevicesPanel() {
                                             {d.kind === "screen" && (
                                                 <span className="inline-flex items-center rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                                                     Écran d&apos;appoint
+                                                </span>
+                                            )}
+                                            {d.kind === "companion" && (
+                                                <span className="inline-flex items-center rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                                    État du copilote
                                                 </span>
                                             )}
                                             {d.kind === "screen" && d.kiosk_control && (

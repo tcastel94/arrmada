@@ -24,8 +24,9 @@ ROOMS = ("salon", "cinema", "bureau")
 AMP_ROOMS = ("salon", "cinema")
 
 # Sortes d'appareils : une TV (Kodi, périmètre « TV ») ou un écran d'appoint
-# (tablette sous la TV, lecture seule : il affiche, il ne commande rien).
-KINDS = ("tv", "screen")
+# (tablette sous la TV, lecture seule : il affiche, il ne commande rien), ou un
+# afficheur de bureau (« companion ») qui ne lit que l'état du copilote.
+KINDS = ("tv", "screen", "companion")
 
 
 class Device(Base):
@@ -41,7 +42,7 @@ class Device(Base):
         ForeignKey("services.id", ondelete="SET NULL"), nullable=True
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    # « tv » ou « screen » (écran d'appoint) : décide du périmètre du jeton
+    # « tv », « screen » (écran d'appoint) ou « companion » (état du copilote) : décide du périmètre du jeton
     kind: Mapped[str] = mapped_column(String(20), default="tv", server_default="tv")
     platform: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Écran d'appoint sous Fully Kiosk : premier plan + mode kiosk pendant un
