@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Home Assistant : la lecture commande les lumières de la pièce
+
+#### Added
+- Lecture, pause, reprise et arrêt sur une TV sont annoncés à Home Assistant (`POST /api/webhook/arrmada_lecture` : pièce, événement, film ou épisode, vidéo terminée ou non ; jamais le titre). Une automatisation de HA décide des lumières. Rien à régler : l'adresse est celle du service Home Assistant déjà déclaré
+
 ### Écran d'appoint : de grandes affiches, lisibles depuis le canapé
 
 #### Changed
