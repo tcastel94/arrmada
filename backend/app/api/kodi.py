@@ -16,6 +16,7 @@ from app.services import kodi as kodi_service
 from app.services import (
     kodi_crash,
     library_hints,
+    playback_hook,
     trakt,
     tv_board,
     tv_download,
@@ -334,6 +335,8 @@ async def addon_scrobble(
     # Tablette de la pièce en mode kiosk pendant le média (Fully Kiosk) :
     # lancé à part, la réponse à la TV n'attend jamais la tablette.
     _background(kiosk.on_playback(room, str((data or {}).get("event") or "progress")))
+    # Home Assistant : lumières de la pièce selon lecture / pause / fin (webhook)
+    _background(playback_hook.announce(room, dict(data or {})))
     # Trakt (ADR-022) : lecture / pause / arrêt relayés au compte du profil qui regarde
     _background(trakt.scrobble_in_background(user.get("profile_id"), data or {}))
     return await kodi_service.handle_addon_scrobble(db, data)
