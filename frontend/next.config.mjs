@@ -5,8 +5,17 @@
  * jours (tablette en kiosque) compare les deux et se recharge toute seule
  * après une mise à jour, comme un service qu'on redémarre après un
  * changement de binaire. ARRMADA_BUILD_ID permet de le fixer (CI).
+ *
+ * POURQUOI on l'écrit dans process.env : `next build` relit ce fichier dans
+ * plusieurs processus (un pour le code du navigateur, un pour celui du
+ * serveur). Avec un simple Date.now(), chacun calculait SA valeur : la page
+ * et /build-id ne concordaient jamais, et la tablette du salon se rechargeait
+ * toutes les 5 min en repassant par la grande horloge (constaté le
+ * 01/01/2027). Les processus enfants héritent de l'environnement du premier :
+ * comme un `export` en tête de script.
  */
-const BUILD_ID = process.env.ARRMADA_BUILD_ID || Date.now().toString(36);
+process.env.ARRMADA_BUILD_ID ||= Date.now().toString(36);
+const BUILD_ID = process.env.ARRMADA_BUILD_ID;
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

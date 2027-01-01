@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran d'appoint : de grandes affiches, lisibles depuis le canapé
+
+#### Changed
+- Décor « Maison » : les affiches de « Ce soir » sont deux fois plus grandes (quatre à l'écran). Elles prennent la place des panneaux du bas, qui restent affichés dans les créneaux sans « Ce soir »
+- Les lumières allumées et les mesures de la maison (véranda, voiture…) passent en pastilles à côté de la maison, trois au plus. Une panne de Home Assistant ou des lampes injoignables y sont signalées
+
+### Écran d'appoint : la tablette ne se recharge plus toutes les 5 minutes
+
+#### Fixed
+- La page `/ecran` se rechargeait toutes les 5 minutes et repassait par une grande horloge avant de revenir à la maison : le numéro de version inscrit dans la page et celui servi par `/build-id` étaient calculés séparément pendant la construction et ne concordaient jamais. Une seule valeur est maintenant partagée
+- Au chargement, l'écran reste noir en attendant la première réponse, au lieu d'afficher la grande horloge
+- Ampli débranché ou en panne : il n'est plus redemandé qu'une fois par minute. Chaque relevé de la tablette attendait environ 3 secondes sa réponse
+
 ### Copilote : l'écran dit aussi ce qu'il fait
 
 #### Added

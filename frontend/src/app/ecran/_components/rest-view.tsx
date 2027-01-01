@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence } from "framer-motion";
-import { activeWidgets, hhmm, longDay, type Ambient, type AmbientDownloadDetail, type AmbientPlay, type AmbientUpcoming, type RemoteAction, type WidgetKey } from "@/lib/ambient";
+import { activeWidgets, hhmm, longDay, type Ambient, type AmbientDownloadDetail, type AmbientHomeItem, type AmbientPlay, type AmbientUpcoming, type RemoteAction, type WidgetKey } from "@/lib/ambient";
 import { litRooms, tempoToday, tempoTomorrow } from "@/lib/screen-decor";
 import { u } from "../_lib/units";
 import { TonightShelf, hasTonightTiles } from "./tonight";
@@ -16,6 +16,11 @@ import { RestCinema } from "./rest-cinema";
 import type { SceneHandler } from "./scenes";
 import { DownloadSheet, UpcomingSheet } from "./detail-sheets";
 
+/** Affiches de « Ce soir » sous la maison : quatre à l'écran, lisibles depuis le canapé. */
+const HOUSE_POSTER_WIDTH = 36;
+/** Pastilles de mesures au plus : la place du ciel, à droite de la maison. */
+const MAX_NOTES = 3;
+
 /* ── Au repos ────────────────────────────────────────────────── */
 
 /** Lancer un titre de « Ce soir » : renvoie la TV qui l'a reçu. */
@@ -23,6 +28,13 @@ export type PlayHandler = (play: AmbientPlay) => Promise<{ device: string; onlin
 
 /** Fiche ouverte au toucher depuis les panneaux du repos. */
 type RestSheet = { kind: "upcoming"; item: AmbientUpcoming } | { kind: "download"; key: string; title: string } | null;
+
+/** Ce que disait le panneau « Maison », en court. Une panne se dit, elle ne se tait pas. */
+function houseNotes(data: Ambient, lights: string | null): AmbientHomeItem[] {
+    const items = [...(lights && lights !== "tout est éteint" ? [{ name: "Lumières", value: lights, unit: "", tone: "alert" as const }] : []), ...(data.home ?? [])];
+    if (items.length === 0 && data.home_error) return [{ name: "Maison", value: "indisponible", unit: "", tone: "alert" }];
+    return items.slice(0, MAX_NOTES);
+}
 
 export function RestView({
     now,
@@ -140,7 +152,10 @@ export function RestView({
                 </>
             );
         }
-        const shown = offline ? panels.filter((key) => key === "tempo" || key === "school") : panels;
+        // « Ce soir » prend toute la place sous la maison : les panneaux attendent un
+        // créneau sans affiches, et les mesures de la maison passent en pastilles
+        const shown = offline ? panels.filter((key) => key === "tempo" || key === "school") : shelf ? [] : panels;
+        const notes: AmbientHomeItem[] = shelf && shows("home") ? houseNotes(data, litRooms(decor.lights)) : [];
         // Sans « Ce soir » : deux rangées à partir de quatre panneaux, les deux premiers en grand
         const split = !shelf && shown.length >= 4;
         const rows = split ? [shown.slice(0, 2), shown.slice(2)] : shown.length > 0 ? [shown] : [];
@@ -153,7 +168,8 @@ export function RestView({
                     decor={decor}
                     weather={data.weather}
                     showClock={shows("clock")}
-                    tonight={shelf && <TonightShelf tonight={tonight} inRoom={inRoom} onPlay={onPlay} compact tileWidth={18} />}
+                    tonight={shelf && <TonightShelf tonight={tonight} inRoom={inRoom} onPlay={onPlay} compact tileWidth={HOUSE_POSTER_WIDTH} />}
+                    notes={notes}
                     rows={rows.map((keys, i) => keys.map((key) => panel(key, split && i === 0)))}
                 />
                 {sheets}

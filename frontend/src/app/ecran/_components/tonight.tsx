@@ -162,7 +162,7 @@ function TonightTile({ tile, index, width, compact, onPick }: { tile: AmbientTil
                     </div>
                 )}
             </div>
-            <p className="truncate text-slate-200" style={{ fontSize: u(compact ? 2.1 : 2.4), marginTop: u(compact ? 0.7 : 1) }}>
+            <p className="truncate text-slate-200" style={{ fontSize: u(width >= 30 ? 3 : compact ? 2.1 : 2.4), marginTop: u(compact ? 0.7 : 1) }}>
                 {tile.title}
             </p>
             {!compact && (
