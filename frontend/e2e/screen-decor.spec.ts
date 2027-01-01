@@ -301,3 +301,33 @@ test("réglage : choisir « Maison », relier une fenêtre, enregistrer", async 
     expect(decor.lights).toEqual([{ spot: "rdc_droite", entity: "light.cuisine", name: "Cuisine" }]);
     expect(decor.bins).toEqual([]);
 });
+
+test("la page ne se recharge pas toute seule quand la version n'a pas changé", async ({ page }) => {
+    await openScreen(page, () => ambient(DECOR));
+    await expect(page.getByText("Demain : jour rouge")).toBeVisible();
+    let loads = 0;
+    page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame()) loads += 1;
+    });
+    // La version servie est relue toutes les 5 min
+    const checked = page.waitForResponse(/\/build-id/);
+    await page.clock.runFor(5 * 60_000 + 1_000);
+    await checked;
+    await page.waitForTimeout(1_000);
+    expect(loads).toBe(0);
+});
+
+test("au chargement, pas de grande horloge en attendant la première réponse", async ({ page }) => {
+    await openScreen(page, () => ambient(DECOR));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/api\/ambient$/, async (route) => {
+        await gate;
+        await route.fulfill({ json: ambient(DECOR) });
+    });
+    await page.reload();
+    await page.waitForTimeout(1_000);
+    await expect(page.getByText("20:45")).toHaveCount(0);
+    release();
+    await expect(page.getByText("Demain : jour rouge")).toBeVisible();
+});

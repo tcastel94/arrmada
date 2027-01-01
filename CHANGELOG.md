@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran d'appoint : la tablette ne se recharge plus toutes les 5 minutes
+
+#### Fixed
+- La page `/ecran` se rechargeait toutes les 5 minutes et repassait par une grande horloge avant de revenir à la maison : le numéro de version inscrit dans la page et celui servi par `/build-id` étaient calculés séparément pendant la construction et ne concordaient jamais. Une seule valeur est maintenant partagée
+- Au chargement, l'écran reste noir en attendant la première réponse, au lieu d'afficher la grande horloge
+- Ampli débranché ou en panne : il n'est plus redemandé qu'une fois par minute. Chaque relevé de la tablette attendait environ 3 secondes sa réponse
+
 ### Copilote : l'écran dit aussi ce qu'il fait
 
 #### Added

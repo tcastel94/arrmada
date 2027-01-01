@@ -170,7 +170,9 @@ export function AmbientView({
                         loadPerson={loadPerson}
                         extra={decor && decor.scenes.length > 0 ? <SceneButton decor={decor} onScene={onScene} /> : undefined}
                     />
-                ) : (
+                ) : !data && !error ? null : (
+                    // Première réponse attendue : écran noir, pas la grande
+                    // horloge (sans données, on ignore encore le décor choisi)
                     <RestView
                         now={now}
                         data={data}

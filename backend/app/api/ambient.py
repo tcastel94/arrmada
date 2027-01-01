@@ -133,8 +133,18 @@ async def _artwork(db: AsyncSession, state: dict[str, Any]) -> dict[str, str]:
     return await find_artwork(db, media_type, tmdb_id=ref, title=state.get("title"))
 
 
+# Ampli muet (débranché, en panne) : on ne le redemande qu'après ce délai. Chaque
+# essai attend environ 3 s, et la tablette attendait donc 3 s à CHAQUE relevé.
+AMP_RETRY_SECONDS = 60
+
+
 async def _amp(db: AsyncSession, avr_service_id: int | None) -> dict[str, Any] | None:
     from app.services import yamaha as yamaha_service
+
+    down_key = f"ambient:amp-down:{avr_service_id}"
+    down_since = cache.age(down_key)
+    if down_since is not None and down_since < AMP_RETRY_SECONDS:
+        return None
 
     async def _fetch():
         return await yamaha_service.get_state(db, avr_service_id)
@@ -146,6 +156,7 @@ async def _amp(db: AsyncSession, avr_service_id: int | None) -> dict[str, Any] |
         return None
     device = next((d for d in state.get("devices") or [] if d.get("online")), None)
     if device is None:
+        cache.set(down_key, True)
         return None
     return {
         "name": device.get("name") or "Ampli",
