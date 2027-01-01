@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Écran d'appoint : de grandes affiches, lisibles depuis le canapé
+
+#### Changed
+- Décor « Maison » : les affiches de « Ce soir » sont deux fois plus grandes (quatre à l'écran). Elles prennent la place des panneaux du bas, qui restent affichés dans les créneaux sans « Ce soir »
+- Les lumières allumées et les mesures de la maison (véranda, voiture…) passent en pastilles à côté de la maison, trois au plus. Une panne de Home Assistant ou des lampes injoignables y sont signalées
+
 ### Écran d'appoint : la tablette ne se recharge plus toutes les 5 minutes
 
 #### Fixed

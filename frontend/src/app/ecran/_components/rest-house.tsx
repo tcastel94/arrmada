@@ -1,12 +1,12 @@
 "use client";
 
-// Rôle : écran au repos avec le décor « Maison » (ADR-026) : la maison en
-// grand avec l'heure et les pastilles du jour, puis « Ce soir » et les
+// Rôle : écran au repos avec le décor « Maison » (ADR-026) : la maison avec
+// l'heure et les pastilles du jour, puis « Ce soir » en grandes affiches, ou les
 // panneaux du créneau en cours. Tout tient sur l'écran, sans défiler.
 
 import { useState, type ReactNode } from "react";
 import { BatteryWarning, ShieldCheck, Trash2, WifiOff, Zap } from "lucide-react";
-import { hhmm, longDay, type Ambient } from "@/lib/ambient";
+import { hhmm, longDay, type Ambient, type AmbientHomeItem } from "@/lib/ambient";
 import { decorChips, localDay, skyAt, type AmbientDecor, type DecorChip } from "@/lib/screen-decor";
 import { cn } from "@/lib/utils";
 import { u } from "../_lib/units";
@@ -26,6 +26,7 @@ export function RestHouse({
     showClock,
     tonight,
     rows,
+    notes = [],
 }: {
     now: Date;
     /** Heure de la dernière réponse du serveur (ms) */
@@ -38,6 +39,8 @@ export function RestHouse({
     tonight: ReactNode;
     /** Panneaux, rangée par rangée */
     rows: ReactNode[][];
+    /** Mesures de la maison (véranda, voiture…) en pastilles, quand « Ce soir » prend la place des panneaux */
+    notes?: AmbientHomeItem[];
 }) {
     const alone = rows.length === 0 && !tonight;
     const framing = alone ? "tall" : tonight ? "wide" : "normal";
@@ -56,7 +59,7 @@ export function RestHouse({
                 <section
                     // Avec « Ce soir », hauteur fixe ; sinon la maison prend la place qui reste
                     className={cn("relative shrink-0 overflow-hidden border border-white/10 portrait:!h-[calc(var(--u)*46)]", alone && "landscape:flex-1")}
-                    style={{ height: u(tonight ? 29 : 37), borderRadius: u(3.6) }}
+                    style={{ height: u(tonight ? 26 : 37), borderRadius: u(3.6) }}
                 >
                     {!local && (
                         <HouseScene
@@ -82,6 +85,24 @@ export function RestHouse({
                             </>
                         )}
                     </div>
+                    {notes.length > 0 && (
+                        // Dans le ciel, à droite ; la marge laisse libre le bouton « ⋮ » de l'appli
+                        <ul className="absolute flex flex-col items-end" style={{ right: u(7), top: u(2), gap: u(0.9), maxWidth: "26%" }}>
+                            {notes.map((note, i) => (
+                                <li
+                                    key={`${note.name}-${i}`}
+                                    className="max-w-full truncate rounded-full border border-white/[0.14] bg-[#0a1020]/75 text-slate-300"
+                                    style={{ fontSize: u(2.1), padding: `${u(0.7)} ${u(1.7)}` }}
+                                >
+                                    {note.name}{" "}
+                                    <span className={cn("font-semibold tabular-nums", note.tone === "alert" ? "text-[#FFC266]" : "text-white")}>
+                                        {note.value}
+                                        {note.unit && ` ${note.unit}`}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                     {/* À gauche de la maison (elle commence à la moitié du dessin) : rien ne la recouvre */}
                     <div className="absolute flex flex-wrap" style={{ left: u(4), bottom: u(tonight ? 1.6 : 2.2), gap: u(0.9), maxWidth: "46%" }}>
                         {chips.map((chip) => {
